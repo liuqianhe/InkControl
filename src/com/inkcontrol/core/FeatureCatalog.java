@@ -161,7 +161,7 @@ public final class FeatureCatalog {
         // 翻页动画：GPU 后端开启时不切换 HWC，配置实时下发给 libeinkgpu 的分带波形分支，
         // 两个开关可同时启用、不用重启，分带揭示与 GPU 波形在同一条流水线上生效。
         // 只有 GPU 后端关闭时才挂第三方专用 HWC，那种模式仍是 REBOOT、与其它显示功能互斥。
-        add("pageanim.master", "翻页动画", "翻页动画总开关", "GPU 显示后端开启时两者同时生效、实时生效，按「目标阅读器」名单触发；未开 GPU 后端时改挂专用显示库，需完整重启", "backend", "", HOT, false, "default", "启用翻页动画");
+        add("pageanim.master", "翻页动画", "翻页动画", "GPU 显示后端开启时两者同时生效、实时生效，按「目标阅读器」名单触发；未开 GPU 后端时改挂专用显示库，需完整重启", "backend", "", HOT, false, "default", "启用翻页动画");
         add("pageanim.style", "翻页动画", "翻页风格", "新一页按哪种方式分块、分阶段展开", "backend", "pageanim.master", HOT, false,
                 "horizontal,vertical,diag,antidiag,ring,center", "横向展开,纵向展开,斜向分块,反斜向分块,环绕分块,中心展开");
         add("pageanim.bands", "翻页动画", "分块数量", "分块越多，展开越细", "backend", "pageanim.master", HOT, false,
@@ -178,11 +178,11 @@ public final class FeatureCatalog {
                 "100,250,500,1000", "100 毫秒,250 毫秒,500 毫秒,1 秒");
         add("pageanim.readers", "翻页动画", "目标阅读器", "只对名单里的阅读器生效；不选则动画不触发", "backend", "pageanim.master", HOT, false, "@packages", "选择阅读器");
         // 「体感息屏唤醒」总开关已下线：遮挡息屏 / 移开唤醒各自就是开关，
-        // 两个都关时体感服务不监听传感器。无障碍里的「墨控体感」服务由后端按这两个开关自动增删。
-        add("wave.lock", "体感", "遮挡息屏", "近距离传感器被持续遮挡一段时间后锁定并关闭屏幕；开关打开时自动启用「墨控体感」服务", "system", "", HOT, false, "default", "遮挡息屏");
-        add("wave.wake", "体感", "移开唤醒", "遮挡结束（移出口袋/移开手掌）后点亮屏幕并尝试退出锁屏；开关打开时自动启用「墨控体感」服务", "system", "", HOT, false, "default", "移开唤醒");
+        // 两个都关时合盖息屏服务不监听传感器。无障碍里的「墨控合盖息屏」服务由后端按这两个开关自动增删。
+        add("wave.lock", "合盖息屏", "遮挡息屏", "近距离传感器被持续遮挡到「遮挡延时」设定的时间后锁定并关闭屏幕，适合装进衣袋、盖上衣物时避免误触；开关打开时自动启用「墨控合盖息屏」服务", "system", "", HOT, false, "default", "遮挡息屏");
+        add("wave.wake", "合盖息屏", "移开唤醒", "遮挡结束（移出口袋/移开手掌）后点亮屏幕并尝试退出锁屏；开关打开时自动启用「墨控合盖息屏」服务", "system", "", HOT, false, "default", "移开唤醒");
         // 自定义（@number）排在最后，让首值仍是 1000＝默认 1 秒；界面里把「自定义」提到列表最上面。
-        add("wave.coverDelay", "体感", "遮挡延时", "遮挡持续多久才息屏，避免误触", "system", "wave.lock", HOT, false, "1000,500,2000,3000,@number", "1秒,0.5秒,2秒,3秒,自定义");
+        add("wave.coverDelay", "合盖息屏", "遮挡延时", "遮挡持续多久才息屏，避免误触", "system", "wave.lock", HOT, false, "1000,500,2000,3000,@number", "1秒,0.5秒,2秒,3秒,自定义");
         add("desktop.theme", "桌面", "桌面主题", "保留原厂桌面位置与布局", "launcher", "", HOT, false, "glass,paper,ink", "流光玻璃,纸间,墨构");
         add("desktop.icons", "桌面", "图标换肤", "独立恢复原厂图标", "launcher", "desktop.theme", HOT, false, "default", "主题图标");
         add("desktop.wallpaper", "桌面", "壁纸材质", "仅覆盖显示，不改原厂壁纸文件", "launcher", "desktop.theme", HOT, false, "default", "主题材质");
@@ -252,7 +252,7 @@ public final class FeatureCatalog {
         add("qs.panel.pinsize", "快捷面板修改", "截屏便签对齐尺寸", "把原厂「截屏便签」的图标和文字缩到和补上的按钮一样大", "systemui", "qs.panel", HOT, false, "default", "统一尺寸", true);
         add("experiment.cache", "实验室", "GPU 参数缓存", "提交阶段局部优化，不承诺整机提速", "backend", "display.gpu", HOT, true, "default", "缓存uniform位置");
         add("experiment.video", "实验室", "视频抖动算法", "关闭时使用 GPU 蓝噪声；可改用原厂误差扩散对比", "backend", "display.gpu", HOT, true, "blue,stock", "蓝噪声与迟滞,原厂误差扩散");
-        add("refresh.master", "自动刷新", "自动刷新总开关", "按点击、按键或阅读界面判断何时刷新", "system", "", HOT, true, "default", "启用自动刷新");
+        add("refresh.master", "自动刷新", "自动刷新", "按点击、按键或阅读界面判断何时刷新", "system", "", HOT, true, "default", "启用自动刷新");
         add("refresh.touch", "自动刷新", "响应触摸", "点击或滑动累计到设定次数后刷新", "system", "refresh.master", HOT, false, "default", "响应点击");
         add("refresh.key", "自动刷新", "响应按键", "按下音量键或翻页键后刷新", "system", "refresh.master", HOT, false, "default", "响应按键");
         // 首值仍是出厂默认（5 次）；数值档位在界面上按从小到大排（见 MainActivity.realValues 与 RefreshWindow.options），

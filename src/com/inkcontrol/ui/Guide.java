@@ -75,7 +75,7 @@ final class Guide {
         TERMS.put("磁贴", "下拉快捷设置面板里的一格按钮（Wi-Fi、蓝牙、手电筒等）。装了磁贴的第三方应用会注册一个磁贴服务，系统在「编辑磁贴」里把它列出来，拖到面板上才能用。");
         TERMS.put("作用域", "框架（如 Vector/LSPosed）里给模块勾选的、允许它进入的系统进程。墨控需要：系统框架、系统界面、桌面。");
         TERMS.put("近距离传感器", "屏幕顶部的一个小传感器，检测正前方是否有物体靠近。手或布料遮住它时，手机判断“被覆盖”。");
-        TERMS.put("无障碍服务", "系统里授权给辅助应用的一种常驻服务：能读到界面上的操作、按键，也能代你执行锁屏等全局动作（设置 → 无障碍）。墨控的「墨控体感」「墨控自动刷新」就是两个这样的服务，开关打开时由后端自动加进这张清单，关闭后撤掉。");
+        TERMS.put("无障碍服务", "系统里授权给辅助应用的一种常驻服务：能读到界面上的操作、按键，也能代你执行锁屏等全局动作（设置 → 无障碍）。墨控的「墨控合盖息屏」「墨控自动刷新」就是两个这样的服务，开关打开时由后端自动加进这张清单，关闭后撤掉。");
         TERMS.put("三大金刚键", "屏幕最下面那一排键：返回、主屏、最近任务；本机右端还有一个菜单键。它们的背景与图标都是「系统界面」自己画的。");
         TERMS.put("系统界面", "负责画状态栏、锁屏、通知和底部导航栏的系统进程。墨控的一部分改动（锁屏样式、导航栏颜色）都跑在这个进程里。");
     }
@@ -98,7 +98,7 @@ final class Guide {
                         "lock.cover.time", "lock.cover.hint", "lock.cover.battery", "lock.cover.status",
                         "lock.cover.rotate", "lock.cover.halo"});
         cat("翻页动画", "翻页时把新一页分块、分阶段揭示。", new String[][]{
-                {"总开关", "pageanim.master"},
+                {"开关", "pageanim.master"},
                 {"翻页风格", "pageanim.style", "pageanim.spacing"},
                 {"画面细分", "pageanim.bands"},
                 {"翻页操作", "pageanim.touch", "pageanim.keys", "pageanim.vkey", "pageanim.reverse", "pageanim.debounce"},
@@ -110,12 +110,12 @@ final class Guide {
                 {"动画节奏", "motion.steps", "motion.hold", "motion.spread", "motion.origin", "motion.direction"},
                 {"其他", "motion.dim", "motion.scale"}});
         cat("自动刷新", "点击、按键或阅读时累计操作，达到设定次数后自动刷新，减少墨水屏残影。", new String[][]{
-                {"总开关", "refresh.master"}, {"触发方式", "refresh.touch", "refresh.key", "refresh.reading"},
+                {"开关", "refresh.master"}, {"触发方式", "refresh.touch", "refresh.key", "refresh.reading"},
                 {"节奏", "refresh.interval", "refresh.debounce", "refresh.delay", "refresh.period"},
                 {"应用名单", "refresh.apps"}});
         cat("字体", "把系统字体换成目录里的任意 TTF/OTF。", new String[][]{
                 {"字体", "font.dir"}});
-        cat("体感", "实现类似合盖息屏、翻盖亮屏的功能，因使用距离传感器，启用会自动打开相关无障碍服务", new String[][]{
+        cat("合盖息屏", "遮挡传感器、放进衣袋或用手遮挡时自动息屏，移开后自动亮屏；调用的是距离传感器，打开开关会自动启用相关无障碍服务。", new String[][]{
                 {"行为", "wave.lock", "wave.coverDelay", "wave.wake"}});
         cat("桌面", "原厂桌面的主题、图标、壁纸与组件；不改动图标位置和布局。", new String[][]{
                 {"主题", "desktop.theme"}, {"换肤项目", "desktop.icons", "desktop.wallpaper", "desktop.widget"}});
@@ -564,8 +564,8 @@ final class Guide {
                 .option("300", "5分钟", "默认。").option("60", "1分钟", "").option("600", "10分钟", "").option("1800", "30分钟", "最省电。")
                 .option(com.inkcontrol.core.FeatureDefinition.NUMBER_TOKEN, "自定义", "手动输入 1–999 之间的分钟数。");
 
-        put("wave.lock").summary("遮挡一段时间后息屏").what("近距离传感器被持续遮挡达到「遮挡延时」设定的时间后，主动锁定并关闭屏幕。适合放进裤袋、盖上衣物时避免误触。开关打开时墨控会自动启用「墨控体感」无障碍服务，关闭后自动撤掉。").option("default", "遮挡息屏", "").term("无障碍服务", "近距离传感器");
-        put("wave.wake").summary("移开遮挡后唤醒").what("遮挡结束（移出口袋、移开手掌）后点亮屏幕。若未设置安全锁屏，会进一步尝试退出锁屏；若有安全锁屏，则只亮屏。开关打开时墨控会自动启用「墨控体感」无障碍服务，关闭后自动撤掉。").option("default", "移开唤醒", "").term("无障碍服务", "近距离传感器");
+        put("wave.lock").summary("遮挡一段时间后息屏").what("近距离传感器被持续遮挡达到「遮挡延时」设定的时间后，主动锁定并关闭屏幕。适合放进裤袋、盖上衣物时避免误触。开关打开时墨控会自动启用「墨控合盖息屏」无障碍服务，关闭后自动撤掉。").option("default", "遮挡息屏", "").term("无障碍服务", "近距离传感器");
+        put("wave.wake").summary("移开遮挡后唤醒").what("遮挡结束（移出口袋、移开手掌）后点亮屏幕。若未设置安全锁屏，会进一步尝试退出锁屏；若有安全锁屏，则只亮屏。开关打开时墨控会自动启用「墨控合盖息屏」无障碍服务，关闭后自动撤掉。").option("default", "移开唤醒", "").term("无障碍服务", "近距离传感器");
         put("wave.coverDelay").summary("遮挡持续多久才息屏").what("传感器短暂被碰一下不会立刻息屏，只有持续遮挡超过这个时间才锁定屏幕，避免误触。")
                 .cost("数值越小越灵敏，越大越不容易误触。")
                 .option("1000", "1秒", "默认，平衡灵敏与误触。").option("500", "0.5秒", "更灵敏，适合稳定遮挡场景。")

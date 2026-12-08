@@ -77,7 +77,7 @@ public final class MainActivity extends Activity {
     private static final String REFRESH_REFERENCE = "https://github.com/ChenXu178/Hisense-E-Ink-auto-refresh";
     /** 上面那个项目的分支，墨控的自动刷新按它改。 */
     private static final String REFRESH_FORK = "https://github.com/liuqianhe/Hisense-E-Ink-auto-refreshs";
-    /** 体感（遮挡息屏 / 移开唤醒）参考的 wave-up。 */
+    /** 合盖息屏（遮挡息屏 / 移开唤醒）参考的 wave-up。 */
     private static final String WAVEUP_REFERENCE = "https://gitlab.com/juanitobananas/wave-up";
     /**
      * 三个作用域一个回执都没有＝框架根本没把墨控注入任何进程。这时功能页只会顶着一句
@@ -227,6 +227,13 @@ public final class MainActivity extends Activity {
         // 这里只为升级前留下的旧入口兜底——直接转过去并结束自己，免得先闪一下首页。
         if (UiShortcuts.REFRESH.equals(id)) {
             startActivity(UiShortcuts.windowIntent(this));
+            finish();
+            return;
+        }
+        // 「遮屏 / 翻页动画」同理：旧快捷方式还指着主界面，先转到各自的设置卡片。
+        if (UiShortcuts.WAVE.equals(id) || UiShortcuts.PAGEANIM.equals(id)) {
+            startActivity(UiShortcuts.panelIntent(this,
+                    UiShortcuts.WAVE.equals(id) ? PanelWindow.PAGE_WAVE : PanelWindow.PAGE_ANIM));
             finish();
             return;
         }
@@ -978,7 +985,7 @@ public final class MainActivity extends Activity {
      * 页内操作、名单编辑、带预览或自定义输入的项留一个「名称 ›」入口，不丢功能。
      */
     private void compactCategoryPage(Guide.Category c) {
-        // 只有一个分组的分类（体感）不再画「01 行为」这种编号小标题：页头已经说明这一页是什么，
+        // 只有一个分组的分类（合盖息屏）不再画「01 行为」这种编号小标题：页头已经说明这一页是什么，
         // 编号只剩一个反而占掉一行。
         boolean single = c.sections.length == 1;
         int sectionNo = 0;
@@ -1364,6 +1371,7 @@ public final class MainActivity extends Activity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(ink.dp(14), ink.dp(10), ink.dp(12), ink.dp(10));
         TextView title = ink.text(f.title, 16, Ink.MEDIUM);
+        // 点名称进详情页；卡片只从面板 / 桌面快捷方式进，不在分类页里再开一层。
         if (link) title.setOnClickListener(v -> openFeature(id));
         row.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         row.addView(toggle(f, requested, requested));
@@ -1387,6 +1395,8 @@ public final class MainActivity extends Activity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(ink.dp(14), ink.dp(9), ink.dp(10), ink.dp(9));
         TextView title = ink.text(f.title, 16, Ink.MEDIUM);
+        // 分类页里点名称进详情页（说明 + 选项），右侧开关只管开关。卡片是面板/桌面快捷方式的
+        // 入口，别在这里再开一次——那样点进去只能用「详细设置」原路退回，绕一圈。
         title.setContentDescription(ink.t(f.title + "，打开详情"));
         title.setOnClickListener(v -> openFeature(id));
         row.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
@@ -2221,7 +2231,7 @@ public final class MainActivity extends Activity {
     private void use(FeatureDefinition f, String selected) {
         String name = Guide.optionName(f, selected);
         // 依赖的总开关没开时只保存取值、不顺手把这一项打开：否则会被「请先开启…」拦住，
-        // 用户想先把参数配好、回头再开总开关就做不到（自动刷新的触发次数、体感的遮挡延时都是这种）。
+        // 用户想先把参数配好、回头再开总开关就做不到（自动刷新的触发次数、合盖息屏的遮挡延时都是这种）。
         boolean enable = enableOnSave(f);
         if (!begin(f.id, enable || snapshot.config.requested(f.id), selected)) return;
         perform("使用「" + name + "」", () -> {
@@ -3426,7 +3436,7 @@ public final class MainActivity extends Activity {
         body.addView(aboutSection("参考项目",
                 linkRow("ChenXu178/Hisense-E-Ink-auto-refresh", "自动刷新能力的参考项目", REFRESH_REFERENCE),
                 linkRow("liuqianhe/Hisense-E-Ink-auto-refreshs", "该项目的分支", REFRESH_FORK),
-                linkRow("wave-up", "体感相关的参考项目", WAVEUP_REFERENCE)));
+                linkRow("wave-up", "合盖息屏相关的参考项目", WAVEUP_REFERENCE)));
 
         LinearLayout update = column(ink.text("查看更新", 16, Ink.BOLD));
         update.addView(spaced(paragraph("当前版本 v" + BuildInfo.VERSION

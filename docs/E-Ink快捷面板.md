@@ -80,7 +80,7 @@ adb shell input swipe 647 1395 647 1395 120
 2. 从 `mButtonsParent` / `mContext` 取容器与上下文，按资源名取 `ink_screen_button_item` 布局；把原厂「截屏便签」按钮摘下来复用（它可能被排到别的位次）。
 3. 按 `qs.panel.btn1` … `qs.panel.btn5` 的取值摆最多五个位置，都标 `two`，与原厂单行同排；`InkButtonsParent` 按每行个数平分宽度（容器 680px：四格 170px、五格 136px），面板高度不变。出厂顺序是 WiFi / 蓝牙 / 自动刷新 / 翻页动画 / 截屏便签，`恢复默认顺序` 一键回到这套。并排超过四个时 `click_region` 固定 100dp 会把「墨控快捷设置」这类六字动作裁掉两头，`fitCells()` 会把 `click_region` 撑满整格、文字从 12sp 逐级缩到放得下（最小 9sp）；撑宽只改 `LayoutParams.width`，不能新建 LayoutParams（模板里 `click_region` 带 16dp 上边距，整体换掉图标会顶到格子最上面）。App 里换位是**拖把手**：按住左侧三条横线上下拖，松手后把整排动作整体搬一次（只写真的动了的那几格）。
 4. 动作表见 `FeatureCatalog.PANEL_ACTIONS`：控制中心那套（WiFi、蓝牙、铃声、飞行模式、手电筒、自动旋转、整屏翻页、免打扰、省电模式、悬浮球）、墨控自己的开关（自动刷新 / 锁屏主题 / 遮挡息屏 / 翻页动画 / 全刷扫过）、就地动作「刷新格言」、「墨控快捷设置」、原厂「截屏便签」、任意应用包名、以及 `PANEL_NONE`（这一格不显示）。取值非法时退回该位置的默认值。
-5. 长按是「跳去设置」：WiFi / 蓝牙跳系统设置页；墨控自己的几项用 `category=<分类名>` extra 落到对应的大功能页（这几项**点一下**才是就地开关；锁屏主题点一下也走长按这条，去挑样式），全刷扫过再带 `focus=motion.gc_clear` 让「动画」页直接滚到 `02 全刷扫过`，刷新格言落到「锁屏显示」页。跳转前一律收起面板。「自动刷新」是例外：长按直接开它自己的悬浮窗（见第六节），不跳墨控。「墨控快捷设置」点一下带 `quick=1` 进快捷设置页，长按带 `home=1` 直接打开墨控首页——它没有「设置页」可跳，长按就是「我要用整个 App」。
+5. 点一下与长按分开：WiFi / 蓝牙仍是就地开关、长按跳系统设置；「自动刷新」「遮挡息屏」「翻页动画」点一下是就地开关总开关，长按开各自的设置卡片（`RefreshWindow` / `PanelWindow`，见第六、七节）；「锁屏主题」点一下直接开文字列表卡片，长按仍进墨控挑选样式页；「全刷扫过」点一下开关，长按带 `category=动画` + `focus=motion.gc_clear` 落到「02 全刷扫过」；「墨控快捷设置」点一下开快捷设置卡片（见第七节），长按带 `home=1` 打开墨控首页；刷新格言点一下换下一条、长按落到「锁屏显示」页。开卡片前一律先收起面板，否则 0x7d9 的系统悬浮窗会压住卡片。
 6. 「刷新格言」不是开关，也不是功能项：点一下由 `run()` 直接发 `com.inkcontrol.action.LOCK_MOTTO_NEXT` 给本进程（SystemUI）的锁屏 Hook，由它反射原厂 `MottoHelper.getNextMotto()` 换下一条并提示。桌面快捷方式里的同名项走同一条广播。
 7. `qs.panel.close` 控制点完是否收起；`qs.panel.pinsize` 把原厂「截屏便签」的 28dp 图标 / 12sp 文字与补上的按钮对齐。总开关 `qs.panel` 关闭时完全走原厂，不摘按钮、不换顺序、不缩尺寸。
 
@@ -119,7 +119,31 @@ adb shell input swipe 647 1395 647 1395 120
 adb shell am start -n com.inkcontrol/com.inkcontrol.ui.RefreshWindow
 ```
 
-## 七、相关结论
+## 七、「翻页动画 / 遮挡息屏 / 锁屏主题 / 快捷设置 / 自动刷新」卡片（`PanelWindow`）
+
+同一个 Activity 里装五页，靠 `--es page` 选页：`pageanim`（翻页动画：总开关 + 选择翻页风格
+四项：风格 / 展开速度 / 分块数量 / 翻页间隔）、`wave`（遮挡息屏：遮挡息屏 / 遮挡延时 / 移开唤醒
+三项全显示）、`theme`（锁屏主题：`ThemePrefs.visible()` 的文字列表，当前项上下双线加粗，点一行
+立即 `changeValue("lock.style", …)`，窗口不关）、`quick`（墨控快捷设置：四项总开关 + 刷新格言）、
+`refresh`（自动刷新：总开关 + 四项节奏，**只在从 `quick` 进来时用**；面板长按「自动刷新」仍开独立的
+`RefreshWindow`，两者内容与读写一致，只是刷新那张没有返回按钮）。
+**任何时刻只有一个窗口**：页间切换只换内容，不新开 Activity。
+
+| 项 | 做法 |
+| --- | --- |
+| 入口 | 面板长按「翻页动画 / 遮挡息屏」、点击「锁屏主题」「墨控快捷设置」；桌面快捷方式「遮屏 / 翻页动画」（若在列表里） |
+| 窗口 | `@style/InkOverlay`，透明背景 + 不变暗 + 无动画；卡片左右各留 15dp（对话框主题固定 320dp），点外面/返回/关闭都收起 |
+| 返回 | 从 `quick` 进入子页时 `fromQuick=true`，标题左侧出现「‹ 返回」，返回键也先回 `quick`；直接打开的页面只有「关闭」 |
+| 同步 | `ApplicationServices.change()/changeValue()` + `panel-toggle` 通知，与墨控同一份 `configuration.txt`；总开关关着时改值只落盘 |
+| 出口 | `pageanim` / `wave` / `refresh` / `theme` 底部「详细设置 ›」→ 墨控「翻页动画」/「合盖息屏」/「自动刷新」/「锁屏显示」分类页；只有 `quick` 没有这个按钮。带按钮的页滚动区上限收到屏高 64%，免得把按钮顶出卡片 |
+| 外部 | `am start -n com.inkcontrol/.ui.PanelWindow --es page <pageanim / wave / theme / quick / refresh>` |
+| 标题 | 功能标题里的「总开关」已去掉（「自动刷新」「翻页动画」）；分类页里点名称开对应卡片，右侧开关仍只切总开关 |
+| 文案 | **卡片里不写任何说明文字**：没有副标题、没有底部提示、没有 `01` / `02` 这类编号小标题，只有标题、开关/取值、「详细设置」与「关闭」。说明一律放在墨控里 |
+
+桌面快捷方式改动后要 bump `UiShortcuts.ENTRY_REVISION`（当前 6），否则桌面还停在旧入口；
+`MainActivity.shortcutTarget` 对旧的 `wave.lock` / `pageanim.master` 入口保留兜底转发。
+
+## 八、相关结论
 
 - 「截屏便签」在 `InkPopWindow`，`qs.extend`（放开第三方 QS 磁贴）在 `TileQueryHelper`，两者不是一回事。
 - 面板按钮按字符串配置动态生成，新增/替换按钮不必改资源表，替换视图或监听器字段即可。

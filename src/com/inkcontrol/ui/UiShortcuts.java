@@ -47,6 +47,16 @@ public final class UiShortcuts {
      * 不再进墨控主界面。「刷新格言」之外的入口都要判这个 id。
      */
     public static final String REFRESH = "refresh.master";
+    /** 遮挡息屏 / 翻页动画两条快捷方式改成开设置卡片（{@link PanelWindow}）。 */
+    static final String WAVE = "wave.lock", PAGEANIM = "pageanim.master";
+    /** 翻页动画 / 遮挡息屏的桌面快捷方式：直接开各自的设置卡片。 */
+    static Intent panelIntent(Context context, String page) {
+        return new Intent(PanelWindow.ACTION)
+                .setClass(context, PanelWindow.class)
+                .putExtra(PanelWindow.EXTRA_PAGE, page)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+    }
+
     /** 快捷方式点击时的 action，保证和其它入口（LAUNCHER）区分开。 */
     public static final String ACTION = "com.inkcontrol.SHORTCUT";
     /** 自动刷新悬浮窗那条快捷方式用的 action，和进主界面的 {@link #ACTION} 分开。 */
@@ -57,8 +67,9 @@ public final class UiShortcuts {
      * 结构版本。改了「桌面挂几条」这种结构就加一，否则 applied 里记的签名和以前一样，
      * 升级后不会重写，桌面还停在旧的那几项上。
      * 4 → 5：自动刷新那条从「进主界面」改成「开悬浮窗」，得重写一次桌面上的快捷方式。
+     * 5 → 6：遮屏 / 翻页动画两条也改成开各自的设置卡片。
      */
-    private static final String ENTRY_REVISION = "5";
+    private static final String ENTRY_REVISION = "6";
     private static final String TAG = "InkControl-Shortcut";
 
     /**
@@ -162,6 +173,8 @@ public final class UiShortcuts {
             // 所以透明页那条也套上对外 action，顺带让 dumpsys shortcut 里能一眼认出来。
             Intent intent = motto ? new Intent(MottoCommand.ACTION).setClass(context, MottoActivity.class)
                     : REFRESH.equals(id) ? windowIntent(context)
+                    : WAVE.equals(id) ? panelIntent(context, PanelWindow.PAGE_WAVE)
+                    : PAGEANIM.equals(id) ? panelIntent(context, PanelWindow.PAGE_ANIM)
                     : new Intent(ACTION)
                     .setClass(context, MainActivity.class)
                     .putExtra(EXTRA, id)

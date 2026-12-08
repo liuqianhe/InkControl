@@ -57,9 +57,10 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
  * 不显示）。五个位置都标 {@code two}，与原厂单行同排，面板高度不变（{@code InkButtonsParent} 按
  * 每行个数平分宽度）。
  *
- * <p>长按是「跳去设置」：WiFi、蓝牙跳系统设置页；「遮挡息屏」「翻页动画」「全刷扫过」跳墨控里
- * 对应的大功能分类页，「锁屏主题」跳样式选择那一页，「自动刷新」则直接打开它自己的悬浮窗
- * （{@code RefreshWindow}，与墨控读写同一份配置）。跳转前一律收起面板（不给开关）。
+ * <p>长按是「跳去设置」：WiFi、蓝牙跳系统设置页；「自动刷新」「遮挡息屏」「翻页动画」各开
+ * 自己的悬浮窗（{@code RefreshWindow} / {@code PanelWindow}），「全刷扫过」跳「动画」页，
+ * 「锁屏主题」仍跳墨控的样式选择页。点一下「锁屏主题」也开它自己的主题卡片（文字列表），
+ * 「墨控快捷设置」点一下开快捷设置卡片。跳转前一律收起面板（不给开关）。
  *
  * <p>动作都走系统界面本进程的权限，跟下拉磁贴同一套开关；墨控自己的三项要写配置并交给后端
  * 应用，所以经由墨控的 {@code content://com.inkcontrol.state} 的 {@code toggle} 接口，由应用
@@ -355,16 +356,20 @@ public class PanelHook implements IXposedHookLoadPackage {
 
     private static void click(Context context, Object window, String action) {
         if ("quick".equals(action)) {
-            // 面板是系统层悬浮窗，会盖在墨控上面：先收起来再启动。
+            // 面板是系统层悬浮窗，会盖在墨控上面：先收起来再开卡片。
             hidePanel(window);
-            start(context, new Intent().putExtra(QUICK_EXTRA, "1"));
+            openPanelWindow(context, "quick");
             return;
         }
         if (CYCLE_THEME.equals(action)) { cycleTheme(context, window); return; }
         if (feature(action) != null) {
-            // 锁屏主题不是「点一下就好」的开关：和长按一样直接进「锁屏自定义」那一页挑样式，
-            // 免得在面板上误触就把整套锁屏关掉。另两项（自动刷新、遮挡息屏）仍就地开关。
-            if ("lock".equals(action)) { longPress(context, window, action); return; }
+            // 锁屏主题点一下开「锁屏主题」悬浮窗挑样式（长按仍是进墨控挑）；
+            // 自动刷新 / 遮挡息屏 / 翻页动画单击仍是就地开关，长按才开各自的卡片。
+            if ("lock".equals(action)) {
+                hidePanel(window);
+                openPanelWindow(context, "theme");
+                return;
+            }
             toggle(context, window, action);
             return;
         }
@@ -404,15 +409,16 @@ public class PanelHook implements IXposedHookLoadPackage {
         String id = feature(action);
         if (id == null) return;
         hidePanel(window);
-        // 「自动刷新」长按不再跳进墨控：直接开它自己的悬浮窗，触发方式、节奏和应用名单都在卡片里改。
-        // 卡片与墨控读写同一份配置，改完两边状态一致（见 RefreshWindow）。
+        // 「自动刷新」长按不再跳进墨控：直接开它自己的悬浮窗（见 RefreshWindow）；
+        // 卡片与墨控读写同一份配置，改完两边状态一致。
         if ("refresh".equals(action)) { openRefreshWindow(context); return; }
-        // 「遮挡息屏」「翻页动画」「全刷扫过」各是一整组开关，长按要落到大功能那一页，别停在
-        // 总开关 / 遮挡息屏这一项的说明页。分类名取功能目录的 group，和首页卡片用的是同一份名字。
-        if ("cover".equals(action) || "pageanim".equals(action) || "gcsweep".equals(action)) {
-            // 全刷扫过是「动画」里的一个小节：多带一个 focus，落到那一页后滚到它所在的分组。
+        // 「遮挡息屏」「翻页动画」长按开各自的小卡片（总开关 + 常用项，底部「详细设置」再进墨控）。
+        if ("cover".equals(action)) { openPanelWindow(context, "wave"); return; }
+        if ("pageanim".equals(action)) { openPanelWindow(context, "pageanim"); return; }
+        // 「全刷扫过」仍落到「动画」页并滚到它那一组。
+        if ("gcsweep".equals(action)) {
             Intent intent = new Intent().putExtra(CATEGORY_EXTRA, FeatureCatalog.get(id).group);
-            if ("gcsweep".equals(action)) intent.putExtra(FOCUS_EXTRA, GCSWEEP);
+            intent.putExtra(FOCUS_EXTRA, GCSWEEP);
             start(context, intent);
             return;
         }
@@ -434,6 +440,20 @@ public class PanelHook implements IXposedHookLoadPackage {
         } catch (Throwable error) {
             XposedBridge.log(TAG + "open refresh window failed: " + error);
             MAIN.post(() -> toast(context, "打不开自动刷新设置"));
+        }
+    }
+
+    /** 翻页动画 / 遮挡息屏 / 锁屏主题 / 快捷设置共用的悬浮窗（一个 Activity 内换页，不叠窗）。 */
+    private static void openPanelWindow(Context context, String page) {
+        try {
+            context.startActivity(new Intent("com.inkcontrol.PANEL_WINDOW")
+                    .setComponent(new ComponentName("com.inkcontrol", "com.inkcontrol.ui.PanelWindow"))
+                    .putExtra("page", page)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                            | Intent.FLAG_ACTIVITY_NO_ANIMATION));
+        } catch (Throwable error) {
+            XposedBridge.log(TAG + "open panel window failed: " + error);
+            MAIN.post(() -> toast(context, "打不开设置卡片"));
         }
     }
 

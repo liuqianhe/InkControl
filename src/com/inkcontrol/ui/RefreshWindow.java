@@ -121,7 +121,6 @@ public final class RefreshWindow extends Activity {
         else {
             card.addView(scroller(body()));
             if (busy) card.addView(padded(note("正在保存…"), 4, 8));
-            card.addView(padded(note("触发方式与应用名单在墨控里设置。"), 2, 8));
         }
         // 最下面这一个出口：跳到墨控的「自动刷新」页，按需再调触发方式、黑白名单与看说明。
         // 做成右对齐的小胶囊，不占一条大按钮——卡片主要用来改数值和总开关。
@@ -157,7 +156,7 @@ public final class RefreshWindow extends Activity {
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(0, ink.dp(4), ink.dp(4), 0);
         body.addView(toggleRow(MASTER));
-        body.addView(caption("节奏"));
+        // 卡片只有一列，不写「节奏」这种分组小标题——和 PanelWindow 的自动刷新页保持一致。
         for (String id : RHYTHM) body.addView(valueRow(id));
         return body;
     }
@@ -185,11 +184,8 @@ public final class RefreshWindow extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(0, 0, 0, ink.dp(11));
-        LinearLayout text = new LinearLayout(this);
-        text.setOrientation(LinearLayout.VERTICAL);
-        text.addView(ink.text("自动刷新", 19, Ink.BOLD));
-        text.addView(padded(note("改完立即生效"), 4, 0));
-        row.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
+        // 标题下面不再挂说明文字：卡片只放开关与取值，说明都在墨控里。
+        row.addView(ink.text("自动刷新", 19, Ink.BOLD), new LinearLayout.LayoutParams(0, -2, 1));
         row.addView(ink.miniButton("关闭", v -> finish()));
         return row;
     }
@@ -224,12 +220,6 @@ public final class RefreshWindow extends Activity {
         row.setContentDescription(ink.t(feature.title + "，" + Guide.optionName(feature, config.value(id))));
         row.setOnClickListener(v -> options(feature));
         return row;
-    }
-
-    private TextView caption(String value) {
-        TextView view = ink.text(value, 11, Ink.MEDIUM);
-        view.setPadding(ink.dp(2), ink.dp(12), 0, ink.dp(2));
-        return view;
     }
 
     private TextView note(String value) { return ink.text(value, 11, Ink.REGULAR); }
