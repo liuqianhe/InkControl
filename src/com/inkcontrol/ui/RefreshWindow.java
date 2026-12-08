@@ -68,6 +68,8 @@ public final class RefreshWindow extends Activity {
     /** 设置列（滚动区）与它上次的位置：每次保存都会整张卡片重画，位置要接上。 */
     private ScrollView scroll;
     private int scrollAt;
+    /** 当前卡片根视图：提交时只更新其中那一个控件，不整窗重建（E-Ink 整窗重建会闪一下）。 */
+    private View cardRoot;
 
     @Override protected void attachBaseContext(android.content.Context base) {
         super.attachBaseContext(UiLanguage.wrap(base));
@@ -137,6 +139,7 @@ public final class RefreshWindow extends Activity {
         outer.addView(card, new LinearLayout.LayoutParams(-1, -2));
         outer.setOnClickListener(v -> finish());
         card.setOnClickListener(v -> { });
+        cardRoot = outer;
         setContentView(outer);
 
         // 墨水屏偶发「点了没画」：布局完成后补一次重绘，换页后不必再动一下屏幕。
@@ -216,7 +219,9 @@ public final class RefreshWindow extends Activity {
         row.setMinimumHeight(ink.dp(44));
         row.setPadding(ink.dp(2), ink.dp(5), ink.dp(2), ink.dp(5));
         row.addView(ink.text(feature.title, 15, Ink.MEDIUM), new LinearLayout.LayoutParams(0, -2, 1));
-        row.addView(ink.chip(Guide.optionName(feature, config.value(id)) + " ▾", false, v -> options(feature)));
+        TextView chip = ink.chip(Guide.optionName(feature, config.value(id)) + " ▾", false, v -> options(feature));
+        chip.setTag("chip:" + id);
+        row.addView(chip);
         row.setContentDescription(ink.t(feature.title + "，" + Guide.optionName(feature, config.value(id))));
         row.setOnClickListener(v -> options(feature));
         return row;
@@ -258,6 +263,7 @@ public final class RefreshWindow extends Activity {
         toggle.setButtonDrawable(ink.switchDrawable());
         toggle.setChecked(shown);
         toggle.setContentDescription(ink.t(feature.title));
+        toggle.setTag("switch:" + feature.id);
         toggle.setOnClickListener(v -> flip(feature.id));
         return toggle;
     }
@@ -285,6 +291,25 @@ public final class RefreshWindow extends Activity {
     }
 
     /**
+     * 提交期间的乐观局部反馈：只改被点的那一个控件，不重建整窗。
+     * E-Ink 上整窗 setContentView 会全刷两次（提交前 + 完成后），表现为卡片消失一下再出现；
+     * 这里改成就地翻开关 / 改档位文字，保存成功就不再重绘。
+     */
+    private void preview(String id, Boolean enable, String value) {
+        if (cardRoot == null) return;
+        View sw = cardRoot.findViewWithTag("switch:" + id);
+        if (sw instanceof CompoundButton && enable != null) {
+            ((CompoundButton) sw).setChecked(enable);
+            sw.jumpDrawablesToCurrentState();
+        }
+        View chip = cardRoot.findViewWithTag("chip:" + id);
+        if (chip instanceof TextView && value != null) {
+            FeatureDefinition feature = FeatureCatalog.get(id);
+            ((TextView) chip).setText(Guide.optionName(feature, value) + " ▾");
+        }
+    }
+
+    /**
      * 保存一项，{@code enable} 为 null 表示「只改取值、不动开关」。
      *
      * <p>语义与墨控里一致（见 {@code FeatureService.changeValue}）：总开关关着时改参数只落盘，
@@ -298,7 +323,8 @@ public final class RefreshWindow extends Activity {
         busy = true;
         pendingId = id;
         pendingEnabled = enable == null ? config.requested(id) : enable;
-        render();
+        // 只就地反馈被点的控件，不整窗重建（E-Ink 上整窗重建=卡片闪一下再出现）。
+        preview(id, enable, value);
         WORKER.execute(() -> {
             String failure = "";
             try {
@@ -325,12 +351,21 @@ public final class RefreshWindow extends Activity {
                 busy = false;
                 pendingId = "";
                 if (isFinishing() || isDestroyed()) return;
-                if (loaded != null) { config = loaded; loadError = ""; }
+                if (!problem.isEmpty()) {
+                    // 失败：整窗回到落盘状态（罕见路径，闪一下可接受）。
+                    if (loaded != null) { config = loaded; loadError = ""; }
+                    render();
+                    new AlertDialog.Builder(this)
+                            .setTitle(ink.t("未完成")).setMessage(problem)
+                            .setPositiveButton(ink.t("知道了"), null).show();
+                    return;
+                }
+                if (loaded != null) config = loaded;
                 if (!loadFailure.isEmpty()) loadError = loadFailure;
-                render();
-                if (!problem.isEmpty()) new AlertDialog.Builder(this)
-                        .setTitle(ink.t("未完成")).setMessage(problem)
-                        .setPositiveButton(ink.t("知道了"), null).show();
+                // 成功：屏幕已在提交时就地更新；这里按落盘值再校准一次当前控件，
+                // 但绝不整窗 render（那是 E-Ink 上"卡片消失一下再出现"的根因）。
+                Boolean finalEnable = enable == null ? null : config.requested(id);
+                preview(id, finalEnable, config.value(id));
             });
         });
     }

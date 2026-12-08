@@ -2172,14 +2172,20 @@ public final class MainActivity extends Activity {
     /** 手动输入数值的卡片；当前值不在预设档位时高亮显示。 */
     private View customNumberCard(FeatureDefinition f, boolean requested, String current, String selected) {
         boolean previewing = FeatureDefinition.number(selected) != null && !f.values.contains(selected);
-        String shown = previewing ? selected : current;
+        String raw = previewing ? selected : current;
+        // 历史配置里可能有低于该项下限的值（后端会钳到下限）；显示实际生效值，避免显示 1 秒、实际 30 秒。
+        Integer rawNumber = FeatureDefinition.number(raw);
+        final boolean clamped = rawNumber != null && rawNumber < f.numberMin();
+        final String shown = clamped ? String.valueOf(f.numberMin()) : raw;
         boolean highlighted = FeatureDefinition.number(shown) != null && !f.values.contains(shown);
         LinearLayout card = new LinearLayout(this);
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setPadding(ink.dp(12), ink.dp(12), ink.dp(14), ink.dp(12));
         card.setBackground(ink.box(Ink.PAPER, Ink.INK, highlighted ? 3 : 1.5f, 12));
+        String currentLine = highlighted ? "当前：" + shown + Guide.numberUnit(f) : "点按后手动输入数值。";
+        if (clamped) currentLine += "（原值低于下限，按 " + shown + Guide.numberUnit(f) + " 生效）";
         LinearLayout content = column(ink.text("自定义", 16, highlighted ? Ink.BOLD : Ink.MEDIUM),
-                spaced(paragraph(highlighted ? "当前：" + shown + Guide.numberUnit(f) : "点按后手动输入数值。", 13), 4));
+                spaced(paragraph(currentLine, 13), 4));
         if (highlighted) content.addView(spaced(ink.tag(requested ? "✓ 正在使用" : "已选（未开启）", true), 6));
         card.addView(content, new LinearLayout.LayoutParams(0, -2, 1));
         card.setContentDescription(ink.t("自定义"));
@@ -2189,7 +2195,8 @@ public final class MainActivity extends Activity {
 
     private void customNumberDialog(FeatureDefinition f, boolean requested, String initial) {
         String unit = Guide.numberUnit(f).trim();
-        String range = unit.equals("次") ? "1–999 之间的整数" : "1–999 之间的" + unit + "数";
+        int min = f.numberMin();
+        String range = unit.equals("次") ? min + "–999 之间的整数" : min + "–999 之间的" + unit + "数";
         EditText input = new EditText(this);
         input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         input.setText(initial);
@@ -2200,16 +2207,25 @@ public final class MainActivity extends Activity {
                 .setView(input)
                 .setNegativeButton(ink.t("取消"), null)
                 .setPositiveButton(ink.t("使用"), (dialog, which) -> {
-                    String value = input.getText().toString().trim();
-                    if (FeatureDefinition.number(value) == null) {
-                        Toast.makeText(this, ink.t("请输入" + range), Toast.LENGTH_SHORT).show();
-                        return;
+                    String entered = input.getText().toString().trim();
+                    String value = entered;
+                    if (FeatureDefinition.number(entered, min) == null) {
+                        // 低于这一项下限的整数：按底层实际生效值给出提示，而不是只说「无效」。
+                        Integer raw = FeatureDefinition.number(entered);
+                        if (raw != null && raw < min) {
+                            Toast.makeText(this, ink.t("最少 " + min + Guide.numberUnit(f) + "；低于按 " + min + Guide.numberUnit(f) + " 生效"), Toast.LENGTH_SHORT).show();
+                            value = String.valueOf(min);
+                        } else {
+                            Toast.makeText(this, ink.t("请输入" + range), Toast.LENGTH_SHORT).show();
+                            return;
+                        }
                     }
+                    final String saved = value;
                     boolean enable = enableOnSave(f);
-                    if (!begin(f.id, enable || snapshot.config.requested(f.id), value)) return;
+                    if (!begin(f.id, enable || snapshot.config.requested(f.id), saved)) return;
                     perform(ink.t("使用"), () -> {
-                        saveValue(f, value);
-                        return "已保存「" + f.title + "」：" + value + Guide.numberUnit(f);
+                        saveValue(f, saved);
+                        return "已保存「" + f.title + "」：" + saved + Guide.numberUnit(f);
                     }, false);
                     preview = "";
                 }).show();

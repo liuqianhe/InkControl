@@ -330,6 +330,138 @@ echo "mark=$(test -f "$IC_WIFI_MARK" && echo yes || echo no) net=$(test -e "$IC_
         self.shell(prefix + 'ic_screen_awake\n')
         self.assertFalse(dumplog.exists())
 
+    RADIO_STUBS = '''
+IC_RADIO_BOOT_ID=$IC_STATE/bootid
+printf 'bootA\\n' > "$IC_RADIO_BOOT_ID"
+printf 'bootA\\n' > "$IC_RADIO_BOOT"
+printf on > "$IC_STATE/radio"
+printf 'ABSENT,ABSENT' > "$IC_STATE/sim"
+printf 0 > "$IC_STATE/plane"
+: > "$IC_STATE/calls"
+: > "$IC_RADIO_LOG"
+getprop() { [ "$1" = gsm.sim.state ] && cat "$IC_STATE/sim"; }
+settings() { [ "$1 $2 $3" = "get global airplane_mode_on" ] && cat "$IC_STATE/plane"; }
+ic_radio_dumpsys() {
+  if [ "$(cat "$IC_STATE/radio")" = off ]; then
+    echo 'mServiceState={mVoiceRegState=3(POWER_OFF)}'
+  else
+    echo 'mServiceState={mVoiceRegState=1(OUT_OF_SERVICE)}'
+  fi
+}
+ic_radio_service() {
+  printf '%s\\n' "$1" >> "$IC_STATE/calls"
+  if [ "$1" = 0 ]; then printf off > "$IC_STATE/radio"; else printf on > "$IC_STATE/radio"; fi
+}
+sleep() { :; }
+'''
+    def radio_config(self, on=True, wait_seconds='30', wait_on=True):
+        text = self.config.read_text(encoding='utf-8')
+        text = text.replace('sys.radio.off=0', 'sys.radio.off=' + ('1' if on else '0'))
+        text = text.replace('sys.radio.wait=0', 'sys.radio.wait=' + ('1' if wait_on else '0'))
+        # 默认值改过（5 分钟→30 秒），按 key 整行替换，不依赖具体默认值。
+        text = '\n'.join(('sys.radio.wait.value=' + wait_seconds) if l.startswith('sys.radio.wait.value=') else l
+                         for l in text.split('\n'))
+        self.config.write_text(text, encoding='utf-8')
+
+    def test_radio_watch_creates_log_when_missing(self):
+        # watch 是常驻循环：放一个 disable 标记让它跑完一轮就退出；日志要先建好，否则 ic_radio_log 永远不记录。
+        self.radio_config(on=False)
+        self.shell(self.RADIO_STUBS + '''
+rm -f "$IC_RADIO_LOG"
+mkdir -p "$IC_MODULE"
+: > "$IC_MODULE/disable"
+ic_radio_watch
+[ -f "$IC_RADIO_LOG" ] || exit 90
+''')
+
+    def test_radio_waits_then_owns_radio_off(self):
+        self.radio_config(wait_seconds='60')
+        self.shell(self.RADIO_STUBS + '''
+ic_radio_tick on
+[ -f "$IC_RADIO_MARK" ] && exit 90
+[ -f "$IC_RADIO_SINCE" ] || exit 91
+[ ! -s "$IC_STATE/calls" ] || exit 92
+printf '%s\\n' "$(( $(date +%s) - 120 ))" > "$IC_RADIO_SINCE"
+ic_radio_tick on
+[ -f "$IC_RADIO_MARK" ] || exit 93
+[ "$(cat "$IC_STATE/calls")" = 0 ] || exit 94
+''')
+
+    def test_radio_restores_when_sim_inserted_or_toggle_off(self):
+        self.radio_config(wait_seconds='60')
+        self.shell(self.RADIO_STUBS + '''
+printf '%s\\n' "$(( $(date +%s) - 120 ))" > "$IC_RADIO_SINCE"
+ic_radio_tick on
+printf 'READY,ABSENT' > "$IC_STATE/sim"
+ic_radio_tick on
+[ -f "$IC_RADIO_MARK" ] && exit 90
+[ "$(grep -c '^1$' "$IC_STATE/calls")" = 1 ] || exit 91
+# 插卡恢复后再次关掉，再用「关掉开关」这条路径恢复
+printf 'ABSENT,ABSENT' > "$IC_STATE/sim"
+printf '%s\\n' "$(( $(date +%s) - 120 ))" > "$IC_RADIO_SINCE"
+ic_radio_tick on
+[ -f "$IC_RADIO_MARK" ] || exit 92
+ic_radio_tick off
+[ -f "$IC_RADIO_MARK" ] && exit 93
+[ "$(grep -c '^1$' "$IC_STATE/calls")" = 2 ] || exit 94
+''')
+
+    def test_radio_airplane_mode_never_turned_on(self):
+        self.radio_config()
+        self.shell(self.RADIO_STUBS + '''
+: > "$IC_RADIO_MARK"
+printf off > "$IC_STATE/radio"
+printf 1 > "$IC_STATE/plane"
+ic_radio_tick on
+[ -f "$IC_RADIO_MARK" ] && exit 90
+[ -s "$IC_STATE/calls" ] && exit 91
+echo OK
+''')
+
+    def test_radio_recloses_when_system_reopens_and_ignores_foreign_off(self):
+        self.radio_config(wait_seconds='60')
+        self.shell(self.RADIO_STUBS + '''
+printf '%s\\n' "$(( $(date +%s) - 120 ))" > "$IC_RADIO_SINCE"
+ic_radio_tick on
+printf on > "$IC_STATE/radio"
+ic_radio_tick on
+[ "$(grep -c '^0$' "$IC_STATE/calls")" = 2 ] || exit 90
+[ -f "$IC_RADIO_MARK" ] || exit 91
+# 本来就是系统/用户关的射频：不接管、关掉开关时也不去开
+: > "$IC_STATE/calls"
+printf off > "$IC_STATE/radio"
+rm -f "$IC_RADIO_MARK"
+ic_radio_tick on
+ic_radio_tick off
+[ -s "$IC_STATE/calls" ] && exit 92
+echo OK
+''')
+
+    def test_radio_uninstall_restores_only_owned(self):
+        self.shell(self.RADIO_STUBS + '''
+: > "$IC_RADIO_MARK"
+printf off > "$IC_STATE/radio"
+ic_radio_uninstall_restore
+[ "$(cat "$IC_STATE/calls")" = 1 ] || exit 90
+[ -f "$IC_RADIO_MARK" ] && exit 91
+: > "$IC_STATE/calls"
+printf off > "$IC_STATE/radio"
+ic_radio_uninstall_restore
+[ -s "$IC_STATE/calls" ] && exit 92
+echo OK
+''')
+
+    def test_radio_wait_clamped_and_legacy_keys_optional(self):
+        original = self.config.read_text(encoding='utf-8')
+        legacy = '\n'.join(l for l in original.splitlines() if not l.startswith('sys.radio.')) + '\n'
+        self.config.write_text(legacy, encoding='utf-8')
+        self.shell('ic_validate "$IC_CONFIG"\n')
+        self.shell(self.RADIO_STUBS + '''
+IC_RADIO_DELAY=1500
+ic_enabled sys.radio.wait && exit 90
+[ "$(ic_radio_wait_seconds)" = 999 ] || exit 91
+''')
+
     def test_refresh_debounce_accepts_custom_number_and_is_optional(self):
         original=self.config.read_text()
         for good in ('1000','500','2000','0','250','999'):
@@ -411,9 +543,16 @@ ic_supported
         for changed in (fake.replace('echo 29','echo 30'),fake.replace('echo HLTE203T','echo OTHER'),fake.replace('echo L1732.6.01.02','echo L1732.6.16.00')): self.shell(changed,1)
     def test_no_arbitrary_root_or_automatic_phone_operations(self):
         root=(ROOT/'src/com/inkcontrol/platform/RootBridge.java').read_text(encoding='utf-8')
-        # 白名单必须逐条列死：新增命令要同时改这里，避免悄悄放宽成「什么都能跑」
-        self.assertIn('status|apply|applyfont|fontlist|restorefont|sysapp (state|remove|restore)'
-                      '|sysbackup (list|save|restore|delete)")',root)
+        # 白名单必须逐条列死：新增命令要同时改这里，避免悄悄放宽成「什么都能跑」。
+        # 从源码取出 matches(...) 的实际参数做精确比对——不能只 assertIn 一段字符串，
+        # 那样中间插入新命令会误报失败，而真被改成 .* 反而漏掉。
+        import re
+        found=re.search(r'command\.matches\("([^"]*)"\)',root)
+        self.assertIsNotNone(found,'RootBridge 找不到 command.matches 白名单')
+        self.assertEqual(found.group(1),
+            'status|apply|applyfont|fontlist|restorefont'
+            '|lockcover (state|install|remove|rotate|start)'
+            '|sysapp (state|remove|restore)|sysbackup (list|save|restore|delete)')
         for file in (ROOT/'src/com/inkcontrol/ui').glob('*.java'):
             text=file.read_text(encoding='utf-8'); self.assertNotIn('ProcessBuilder',text); self.assertNotIn('Settings.Global',text)
         for file in (ROOT/'src/com/inkcontrol/core').glob('*.java'):

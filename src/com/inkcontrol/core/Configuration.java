@@ -113,6 +113,12 @@ public final class Configuration {
                 else if ("600".equals(value)) value = "10";
                 else if ("1800".equals(value)) value = "30";
             }
+            // 「关射频前等待」下限从 1 提到 30：旧配置里填过 1–29 秒的，按后端实际钳制值折算，
+            // 免得整份配置被判无效、开机安装中止。
+            if ("sys.radio.wait".equals(feature.id) && feature.acceptsNumber()) {
+                Integer seconds = FeatureDefinition.number(value);
+                if (seconds != null && seconds < 30) value = "30";
+            }
             feature.validate(value);
             // 没写过的键不入表：requested() 会退回功能自己的 defaultOn，
             // 这样旧配置升级后「四项显示开关」默认仍是全开。

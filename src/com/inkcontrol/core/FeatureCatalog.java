@@ -227,6 +227,15 @@ public final class FeatureCatalog {
         add("sys.screen.timeout", "系统增强", "亮屏时间", "无操作多久后自动熄屏；对应系统「显示 → 休眠」，写 Settings.System 的 screen_off_timeout",
                 "backend", "", HOT, true,
                 "1,2,5,10,30,forever,default,@number", "1 分钟,2 分钟,5 分钟,10 分钟,30 分钟,永不,系统默认,自定义");
+        // 无SIM卡自动关射频：这台机器长期不插 SIM 卡当 WiFi 设备用时，关飞行模式也会让 modem 一直搜网，
+        // 耗电在射频硬件里、CPU 不忙，软件侧看不到，只能从源头把蜂窝射频关掉。
+        // 用后端守护而不是 system_server 钩子：实测 service call phone 的 setRadioPower 立即生效，
+        // 不需要改框架、也不用重启；代价是关掉后连紧急呼叫也打不出去，所以出厂默认关闭。
+        add("sys.radio.off", "系统增强", "无SIM卡自动关射频", "两个卡槽都没插 SIM 卡、蜂窝射频持续搜网超过等待时长后关掉蜂窝射频；插 SIM 卡或关掉开关立即恢复。关掉后不能打电话，也不能紧急呼叫",
+                "backend", "", HOT, true, "default", "关闭蜂窝射频");
+        // 等待时长按秒存，首值 30 秒即默认（默认就尽快省电）；自定义（@number）排最后、下限 30 秒（与后端钳制一致）。
+        add("sys.radio.wait", "系统增强", "关射频前等待", "确认两个卡槽都没有卡后，连续等多久才关掉蜂窝射频",
+                "backend", "sys.radio.off", HOT, false, "30,60,120,300,600,@number", "30 秒,1 分钟,2 分钟,5 分钟,10 分钟,自定义");
         // 海信把「安全输入服务」硬编码进 system_server 的 InputMethodManagerService：密码框一律把
         // mCurMethodId 改成 com.android.inputmethod.pinyin/.PinyinIME，完全不检查这个包是否还在。
         // 冻结该输入服务后 framework 抛 IllegalArgumentException("Unknown id: ...")，设置的密码界面
@@ -269,6 +278,8 @@ public final class FeatureCatalog {
         // 这是唯一默认开启且没有依赖的「模块设置」项：默认关等于这项修复不生效。
         add("module.autostart", "模块设置", "开机自启", "开机后叫醒墨控的配置进程，避免系统侧读不到配置导致翻页动画与全刷扫过失效",
                 "backend", "", HOT, false, "default", "开机叫醒配置", true);
+        // 后端 ic_radio_wait_seconds 把小于 30 秒的值钳到 30，界面/校验同步这个下限，避免显示与实际不符。
+        get("sys.radio.wait").setNumberMin(30);
     }
 
     private static void add(String id, String group, String title, String description, String role,

@@ -49,6 +49,9 @@ fi
 # 息屏断网：Android 10 的框架不再按 wifi_sleep_policy 关 WiFi，由这份常驻循环自己执行
 # （读背光判断亮灭，只读 sysfs，不动手就不占 CPU）。
 ic_idle_wifi_watch &
+# 无SIM卡自动关射频：双卡 ABSENT 且非飞行模式持续一段时间后关掉蜂窝射频，插卡/关开关立刻恢复。
+# 每 5 秒一轮，只在开关打开时读系统状态；默认关闭，不插卡的机器才需要开。
+ic_radio_watch &
 # 书封轮换：只在「轮换壁纸」开着且配了书封目录时，解锁后把 /data/inkcontrol/lockcover.png 换成下一张。
 # 不放在熄屏那一刻：锁屏画面每分钟会重绘，期间换图会在眼前换一张并留下残影。
 ic_lockcover_watch &

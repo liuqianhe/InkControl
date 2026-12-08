@@ -451,6 +451,22 @@ public final class CoreTest {
                 + "sys.screen.timeout.value=300\n").value("sys.screen.timeout").equals("5"));
         check(Configuration.parse("version=1\nrevision=1\nsys.screen.timeout=1\n"
                 + "sys.screen.timeout.value=forever\n").value("sys.screen.timeout").equals("forever"));
+        // 无SIM卡自动关射频：出厂默认关闭；等待时长是它的子项，按秒存，下限 30 秒（与后端钳制一致）。
+        FeatureDefinition radio = FeatureCatalog.get("sys.radio.off");
+        FeatureDefinition radioWait = FeatureCatalog.get("sys.radio.wait");
+        check(!config.enabled("sys.radio.off") && !config.enabled("sys.radio.wait"));
+        check("backend".equals(radio.role) && "sys.radio.off".equals(radioWait.dependency));
+        check(radio.values.size() == 1 && "default".equals(radio.values.get(0)));
+        check(radioWait.acceptsNumber() && "30".equals(radioWait.defaultValue()));
+        check(radioWait.numberMin() == 30 && radioWait.values.contains("30"));
+        check(FeatureDefinition.number("30", 30) == 30 && FeatureDefinition.number("29", 30) == null);
+        reject(() -> radioWait.validate("1")); reject(() -> radioWait.validate("29"));
+        radioWait.validate("30"); radioWait.validate("999");
+        check(FeatureCatalog.get("refresh.period").numberMin() == 1); // 其它 @number 项不受影响
+        // 旧配置里填过 1–29 秒的按后端钳制值折算，不因下限提高而被判无效。
+        check(Configuration.parse("version=1\nrevision=1\nsys.radio.wait=1\nsys.radio.wait.value=1\n").value("sys.radio.wait").equals("30"));
+        check(Configuration.parse(config.change("sys.radio.off", true, "default")
+                .change("sys.radio.wait", true, "999").text()).value("sys.radio.wait").equals("999"));
         Configuration exported = new Configuration().change("refresh.master", true, "default")
                 .change("lock.style", true, "8").change("lock.weather", true, "none");
         Configuration adopted = new Configuration().adopt(Configuration.parse(exported.text()));

@@ -146,11 +146,13 @@ ic_validate() {
           # sys.wifi.sleep / sys.idle.net / sys.idle.sleep / sys.screen.timeout（待机与联网）
           # 是后加的四项，旧配置里没有，缺省按这台机器 ROM 的现值
           # （始终连接 / 1 分钟 / 3 分钟 / 30 分钟）处理。
+          # sys.radio.off / sys.radio.wait（无SIM卡自动关射频）也是后加的：旧配置里整对缺省，
+          # 缺省按「关、等 30 秒」处理；漏掉会让升级时安装期校验判「配置无效」。
           # module.autostart（开机自启）是后加的模块设置项：旧配置里整对缺省按「开」处理，
           # 否则升级后第一次开机仍会因系统进程读不到配置而让翻页动画与全刷扫过失效。
           # sys.backup（备份系统设置）与 sys.config（导入与导出设置）都是纯页面项，旧配置里没有，
           # 缺省按「未配置」处理——漏掉它们会让升级时的安装期校验直接判「配置无效」。
-          optional=(key ~ /^display\.(alg\.(clear|reading|fast|extreme|video|stock)|hyst\.(fast|extreme|video))$/ || key ~ /^lock\.notifyhide$/ || key ~ /^lock\.ext(\.(wifi|bt|audio|airplane|edit))?$/ || key ~ /^lock\.cover(\.(overlay|time|hint|battery|status|edit|pick|dir|rotate|halo))?$/ || key ~ /^font\.(dir|pick|saf)$/ || key ~ /^font2\.(dir|pick|saf)$/ || key ~ /^refresh\.(master|touch|key|reading|interval|debounce|delay|period|apps)$/ || key ~ /^qs\.extend$/ || key ~ /^navbar\.white$/ || key ~ /^sys\.(backup|config)$/ || key ~ /^sys\.(wifi\.sleep|idle\.(net|sleep)|screen\.timeout)$/ || key ~ /^fix\.safeime$/ || key ~ /^qs\.panel(\.(close|pinsize|btn[1-5]))?$/ || key ~ /^motion\.gc_direction$/ || key ~ /^motion\.gc_speed$/ || key ~ /^motion\.gc_style$/ || key ~ /^pageanim\./ || key ~ /^lock\.style\.order$/ || key ~ /^module\.autostart$/)
+          optional=(key ~ /^display\.(alg\.(clear|reading|fast|extreme|video|stock)|hyst\.(fast|extreme|video))$/ || key ~ /^lock\.notifyhide$/ || key ~ /^lock\.ext(\.(wifi|bt|audio|airplane|edit))?$/ || key ~ /^lock\.cover(\.(overlay|time|hint|battery|status|edit|pick|dir|rotate|halo))?$/ || key ~ /^font\.(dir|pick|saf)$/ || key ~ /^font2\.(dir|pick|saf)$/ || key ~ /^refresh\.(master|touch|key|reading|interval|debounce|delay|period|apps)$/ || key ~ /^qs\.extend$/ || key ~ /^navbar\.white$/ || key ~ /^sys\.(backup|config)$/ || key ~ /^sys\.(wifi\.sleep|idle\.(net|sleep)|screen\.timeout|radio\.(off|wait))$/ || key ~ /^fix\.safeime$/ || key ~ /^qs\.panel(\.(close|pinsize|btn[1-5]))?$/ || key ~ /^motion\.gc_direction$/ || key ~ /^motion\.gc_speed$/ || key ~ /^motion\.gc_style$/ || key ~ /^pageanim\./ || key ~ /^lock\.style\.order$/ || key ~ /^module\.autostart$/)
           if(optional && !seen[key] && !seen[key ".value"]) continue
           if(!seen[key] || !seen[key ".value"]) bad=1
         }
@@ -164,7 +166,7 @@ ic_supported() {
 }
 ic_ready() {
     ic_supported && [ -f "$IC_MODULE/module.prop" ] && [ ! -f "$IC_MODULE/disable" ] && [ ! -f "$IC_MODULE/remove" ] &&
-        [ "$(sed -n 's/^version=//p' "$IC_MODULE/module.prop")" = '0.3.2-r32' ] && [ ! -f "$IC_STATE/error" ] || return 1
+        [ "$(sed -n 's/^version=//p' "$IC_MODULE/module.prop")" = '0.3.3-r33' ] && [ ! -f "$IC_STATE/error" ] || return 1
     ! ic_module_conflict >/dev/null
 }
 # 同样替换显示库或配置守护的 Magisk 模块会与墨控争用同一文件；启用时拒绝加载。
@@ -941,6 +943,176 @@ ic_idle_wifi_watch() {
         ic_idle_wifi_tick "$ic_mode" 2>/dev/null || :
         sleep 2
     done
+}
+
+# ── 无SIM卡自动关射频（墨控自己执行）───────────────────────────────
+# 不插卡又关掉飞行模式时，modem 反复扫网，CPU 几乎不动但射频一直在耗电。
+# 本机实测（HLTE203T / Android 10）：service call phone 20 i32 0 立刻把
+# mVoiceRegState 置成 3(POWER_OFF)，i32 1 又回到 1(OUT_OF_SERVICE) 搜网；WiFi 不受影响。
+# 20 = com.android.internal.telephony.ITelephony$Stub.TRANSACTION_setRadioPower，
+# 只在这套固件上核实过；换机型/换固件必须重新确认，否则宁可这项不生效。
+#
+# 只管「墨控自己关的那一次」：归属标记按 boot_id 失效，重启后系统自己开射频，
+# 墨控不会把用户或系统关掉的射频打开。关掉后不能打电话也不能紧急呼叫，所以默认关闭。
+IC_RADIO_TX=20
+IC_RADIO_MARK=$IC_STATE/radio-off.owned
+IC_RADIO_SINCE=$IC_STATE/radio-off.since
+IC_RADIO_BOOT=$IC_STATE/radio-off.boot
+IC_RADIO_LOG=$IC_STATE/radio-off.log
+IC_RADIO_STAMP=$IC_STATE/radio-off.stamp
+IC_RADIO_BOOT_ID=${IC_RADIO_BOOT_ID:-/proc/sys/kernel/random/boot_id}
+IC_RADIO_DELAY=${IC_RADIO_DELAY:-30}
+IC_RADIO_CADENCE=${IC_RADIO_CADENCE:-5}
+IC_RADIO_LOG_MAX=32768
+# 系统命令走绝对路径：Magisk 服务进程的 PATH 以 /sbin 开头，裸命令可能被 BusyBox 抢走。
+ic_radio_service() { /system/bin/service call phone "$IC_RADIO_TX" i32 "$1"; }
+ic_radio_dumpsys() { /system/bin/dumpsys "$@"; }
+ic_radio_getprop() { getprop "$1" 2>/dev/null; }
+ic_radio_settings() { settings get global "$1" 2>/dev/null; }
+
+ic_radio_log() {
+    [ -f "$IC_RADIO_LOG" ] || return 0
+    [ "$(wc -c < "$IC_RADIO_LOG" 2>/dev/null || echo 0)" -lt "$IC_RADIO_LOG_MAX" ] || : > "$IC_RADIO_LOG"
+    printf '%s %s\n' "$(date '+%F %T')" "$*" >> "$IC_RADIO_LOG"
+}
+
+# 两张卡都 ABSENT 才算无 SIM 卡；属性读不到按有卡处理，宁可不关。
+ic_radio_sim_present() {
+    ic_radio_sim=$(ic_radio_getprop gsm.sim.state)
+    case "$ic_radio_sim" in
+        ''|ABSENT|ABSENT,ABSENT) return 1 ;;
+        *) return 0 ;;
+    esac
+}
+
+ic_radio_airplane_on() {
+    [ "$(ic_radio_settings airplane_mode_on)" = 1 ]
+}
+
+ic_radio_poweroff() {
+    ic_radio_reg=$(ic_radio_dumpsys telephony.registry 2>/dev/null | grep -m1 'mVoiceRegState=')
+    case "$ic_radio_reg" in
+        *'mVoiceRegState=3(POWER_OFF)'*) return 0 ;;
+    esac
+    return 1
+}
+
+# 等待时长按秒存，复用 @number 的 1–999 范围；越界或非法值回落到 5 分钟。
+ic_radio_wait_seconds() {
+    ic_radio_wait=${IC_RADIO_DELAY}
+    if ic_enabled sys.radio.wait; then
+        ic_radio_value=$(ic_get sys.radio.wait.value)
+        case "$ic_radio_value" in
+            ''|*[!0-9]*) ;;
+            *) ic_radio_wait=$((ic_radio_value + 0)) ;;
+        esac
+    fi
+    [ "$ic_radio_wait" -ge 30 ] || ic_radio_wait=30
+    [ "$ic_radio_wait" -le 999 ] || ic_radio_wait=999
+    printf '%s\n' "$ic_radio_wait"
+}
+
+# 下发一次后以读回的注册状态为准：确认成功才改归属标记，失败留给下一轮重试。
+ic_radio_apply() {
+    if [ "$1" = 0 ]; then
+        ic_radio_service 0 >/dev/null 2>&1 || { ic_radio_log '关射频调用失败'; return 1; }
+    else
+        ic_radio_service 1 >/dev/null 2>&1 || { ic_radio_log '恢复射频调用失败'; return 1; }
+    fi
+    sleep 1
+    if [ "$1" = 0 ]; then
+        if ic_radio_poweroff; then
+            : > "$IC_RADIO_MARK" 2>/dev/null || :
+            ic_radio_log '无 SIM 卡射频已关闭'
+        else
+            ic_radio_log '关射频未确认，稍后重试'
+        fi
+    elif ic_radio_poweroff; then
+        ic_radio_log '恢复射频未确认，稍后重试'
+    else
+        rm -f "$IC_RADIO_MARK" 2>/dev/null
+        ic_radio_log '蜂窝射频已恢复'
+    fi
+    return 0
+}
+
+# $1=on/off 是本轮配置目标；计时、归属与读回状态都在这里判定。
+ic_radio_tick() {
+    ic_radio_boot=''
+    { read -r ic_radio_boot < "$IC_RADIO_BOOT_ID"; } 2>/dev/null || :
+    ic_radio_old=''
+    if [ -f "$IC_RADIO_BOOT" ]; then
+        { read -r ic_radio_old < "$IC_RADIO_BOOT"; } 2>/dev/null || :
+    fi
+    if [ -n "$ic_radio_boot" ] && [ "$ic_radio_old" != "$ic_radio_boot" ]; then
+        rm -f "$IC_RADIO_MARK" "$IC_RADIO_SINCE" 2>/dev/null
+        printf '%s\n' "$ic_radio_boot" > "$IC_RADIO_BOOT" 2>/dev/null || :
+    fi
+
+    ic_radio_own=0; [ -f "$IC_RADIO_MARK" ] && ic_radio_own=1
+    ic_radio_off=0; ic_radio_poweroff && ic_radio_off=1
+    # 飞行模式的射频关是系统自己的事：丢掉归属、清掉计时，绝不在这里开射频。
+    if ic_radio_airplane_on; then
+        if [ "$ic_radio_own" = 1 ]; then
+            rm -f "$IC_RADIO_MARK"
+            ic_radio_log '飞行模式开启，不再接管射频'
+        fi
+        rm -f "$IC_RADIO_SINCE"
+        return 0
+    fi
+    # 开关关掉或插了卡：立刻把之前自己关掉的射频开回来，不等等待时长。
+    if [ "$1" != on ] || ic_radio_sim_present; then
+        rm -f "$IC_RADIO_SINCE"
+        if [ "$ic_radio_own" = 1 ]; then
+            if [ "$ic_radio_off" = 1 ]; then
+                ic_radio_apply 1
+            else
+                rm -f "$IC_RADIO_MARK"
+            fi
+        fi
+        return 0
+    fi
+    # 双卡 ABSENT 且非飞行模式：连续满足条件才开始计时；条件一断上面就清掉。
+    if [ ! -f "$IC_RADIO_SINCE" ]; then
+        date +%s > "$IC_RADIO_SINCE" 2>/dev/null || return 0
+    fi
+    ic_radio_now=$(date +%s)
+    ic_radio_since=''
+    { read -r ic_radio_since < "$IC_RADIO_SINCE"; } 2>/dev/null || ic_radio_since=$ic_radio_now
+    case "$ic_radio_since" in ''|*[!0-9]*) ic_radio_since=$ic_radio_now ;; esac
+    ic_radio_wait=$(ic_radio_wait_seconds)
+    [ $((ic_radio_now - ic_radio_since)) -ge "$ic_radio_wait" ] || return 0
+    # 系统或别的应用把射频打开时再关一次；本来就是关的（且不是墨控关的）不接管。
+    [ "$ic_radio_off" = 0 ] && ic_radio_apply 0
+    return 0
+}
+
+ic_radio_watch() {
+    ic_radio_mode=off
+    ic_enabled sys.radio.off && ic_radio_mode=on
+    # ic_radio_log 只在日志已存在时才写，先建好空文件，否则关/开射频的历史永远看不见。
+    [ -f "$IC_RADIO_LOG" ] || : > "$IC_RADIO_LOG" 2>/dev/null || :
+    : > "$IC_RADIO_STAMP" 2>/dev/null || :
+    while [ ! -f "$IC_MODULE/disable" ] && [ ! -f "$IC_MODULE/remove" ]; do
+        if [ "$IC_CONFIG" -nt "$IC_RADIO_STAMP" ]; then
+            ic_radio_mode=off
+            ic_enabled sys.radio.off && ic_radio_mode=on
+            : > "$IC_RADIO_STAMP" 2>/dev/null || :
+        fi
+        ic_radio_tick "$ic_radio_mode" 2>/dev/null || :
+        sleep "$IC_RADIO_CADENCE"
+    done
+}
+
+# 卸载模块时把射频还给系统；飞行模式下不动，只丢掉归属。
+ic_radio_uninstall_restore() {
+    [ -f "$IC_RADIO_MARK" ] || return 0
+    if ic_radio_airplane_on; then
+        rm -f "$IC_RADIO_MARK" "$IC_RADIO_SINCE"
+        return 0
+    fi
+    if ic_radio_poweroff; then ic_radio_service 1 >/dev/null 2>&1 || :; fi
+    rm -f "$IC_RADIO_MARK" "$IC_RADIO_SINCE"
 }
 
 ic_apply_hot() {

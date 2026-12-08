@@ -120,7 +120,7 @@ final class Guide {
         cat("桌面", "原厂桌面的主题、图标、壁纸与组件；不改动图标位置和布局。", new String[][]{
                 {"主题", "desktop.theme"}, {"换肤项目", "desktop.icons", "desktop.wallpaper", "desktop.widget"}});
         cat("系统增强", "修复原厂服务的几个问题，放开快捷磁贴、导航栏与密码框的限制；待机与联网、设置备份与导入导出也在这里。", new String[][]{
-                {"待机与联网", "sys.wifi.sleep", "sys.idle.net", "sys.idle.sleep", "sys.screen.timeout"},
+                {"待机与联网", "sys.wifi.sleep", "sys.idle.net", "sys.idle.sleep", "sys.screen.timeout", "sys.radio.off", "sys.radio.wait"},
                 {"稳定性", "fix.exceptions", "fix.configlock", "guard.config"}, {"刷新行为", "fix.modes", "fix.video"},
                 {"安全", "fix.permissions", "fix.safeime"}, {"控制中心", "qs.extend"}, {"导航栏", "navbar.white"},
                 {"备份", "sys.backup", "sys.config"}});
@@ -181,7 +181,7 @@ final class Guide {
     /** 自定义数值的单位：合并间隔／遮挡延时按毫秒，保网时长按秒，周期性刷新按分钟，其余按次。 */
     static String numberUnit(com.inkcontrol.core.FeatureDefinition f) {
         if (f.id.equals("refresh.debounce") || f.id.equals("wave.coverDelay")) return " 毫秒";
-        if (f.id.equals("sys.idle.net")) return " 秒";
+        if (f.id.equals("sys.idle.net") || f.id.equals("sys.radio.wait")) return " 秒";
         if (f.id.equals("refresh.period")) return " 分钟";
         return " 次";
     }
@@ -519,6 +519,18 @@ final class Guide {
                 .option("forever", "永不", "一直亮着，最费电。")
                 .option("default", "系统默认", "墨控不写这一项，交回系统自带的值")
                 .option(com.inkcontrol.core.FeatureDefinition.NUMBER_TOKEN, "自定义", "手动输入 1–999 分钟。");
+        put("sys.radio.off").summary("长期无 SIM 卡时关掉蜂窝射频省电").what("这台机器不插 SIM 卡、又关掉飞行模式时，modem 会一直按各制式扫网，耗电发生在射频硬件里：CPU 几乎不动、日志也不刷，所以看上去「什么都没干」却费电。开启后墨控在确认两个卡槽都没有插 SIM 卡、也没有飞行模式之后持续等待「关射频前等待」设定的时长，然后从后端关掉蜂窝射频；状态栏显示无服务，WiFi 与蓝牙不受影响。每 5 秒复核一次：系统或别的应用把射频打开，下一轮再关回去；插卡、关掉这个开关、卸载模块或开机时都会回到系统原状。")
+                .before("不开启时：墨控完全不碰蜂窝射频，关掉飞行模式后由系统自行搜网。")
+                .after("开启后：无 SIM 卡且等满时长才关射频；插卡或关掉开关后 5 秒内恢复，不需要重启。")
+                .cost("关掉蜂窝射频后不能打电话、不能收发短信，也不能拨打 110/120 等紧急呼叫——这不是「没信号」，是射频根本没开。要打电话就插卡，或者关掉这个开关，等几秒射频恢复后再拨。开机后系统会把射频打开，墨控按当前开关重新判断，所以装回来不会一直打不了电话。飞行模式下射频本来就关着，墨控不会去开它；有卡时这一项完全不动作。")
+                .option("default", "关闭蜂窝射频", "默认关闭；只有打开这个开关后才会按条件关。");
+        put("sys.radio.wait").summary("确认无 SIM 卡后多久关射频").what("两个卡槽都没有插 SIM 卡、且不是飞行模式时开始计时；这期间插卡、打开飞行模式或关掉总开关，计时清零。到点后由后端关掉蜂窝射频，默认 30 秒。")
+                .before("不开启时：按 30 秒等待。")
+                .after("开启后：按这里选的时长等待，插入 SIM 卡时不等这一档，立即恢复射频。")
+                .cost("调短能更早省电，但短时间取出 SIM 卡再插回时可能已经关掉；调长则继续搜网更久。自定义按秒输入，允许 30–999 秒；低于 30 秒按 30 秒生效。")
+                .option("30", "30 秒", "默认等待时长，省电最快。").option("60", "1 分钟", "")
+                .option("120", "2 分钟", "").option("300", "5 分钟", "").option("600", "10 分钟", "")
+                .option(com.inkcontrol.core.FeatureDefinition.NUMBER_TOKEN, "自定义", "手动输入 30–999 秒，低于 30 秒按 30 秒算。");
         put("fix.safeime").summary("冻结安全输入服务后，密码框仍能正常输入").what("原厂在密码输入框里一律强制切到「安全输入服务」，却不检查这个输入法是否还在。冻结它之后，系统服务找不到对应组件就会抛错，设置的密码界面直接崩溃：隐藏应用进不去、想临时删掉密码也做不到；应用锁的解锁界面被系统强制结束后，反而直接放行应用，等于没锁。开启后墨控把原厂自己留的总开关置 0，密码框改用你当前在用的输入法；关闭开关时还原原来的值。")
                 .before("冻结安全输入服务后：隐藏应用密码框打不开，加了应用锁的应用不输密码就能进。")
                 .after("开启后：密码框正常弹出，隐藏应用与应用锁都按密码校验。")

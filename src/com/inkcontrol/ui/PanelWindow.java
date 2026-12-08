@@ -80,6 +80,10 @@ public final class PanelWindow extends Activity {
     private boolean pendingEnabled;
     private ScrollView scroll;
     private int scrollAt;
+    /** 当前卡片根视图：提交时只更新其中那一个控件，不整窗重建（E-Ink 整窗重建会闪一下）。 */
+    private View cardRoot;
+    /** 主题页每一项的容器：初始高亮与提交后的局部高亮都用它，不依赖尚未赋值的 cardRoot。 */
+    private final java.util.Map<String, LinearLayout> themeRows = new java.util.LinkedHashMap<>();
 
     @Override protected void attachBaseContext(android.content.Context base) {
         super.attachBaseContext(UiLanguage.wrap(base));
@@ -164,6 +168,7 @@ public final class PanelWindow extends Activity {
         outer.addView(card, new LinearLayout.LayoutParams(-1, -2));
         outer.setOnClickListener(v -> finish());
         card.setOnClickListener(v -> { });
+        cardRoot = outer;
         setContentView(outer);
 
         View repaint = outer;
@@ -272,7 +277,9 @@ public final class PanelWindow extends Activity {
         row.setMinimumHeight(ink.dp(44));
         row.setPadding(ink.dp(2), ink.dp(5), ink.dp(2), ink.dp(5));
         row.addView(ink.text(feature.title, 15, Ink.MEDIUM), new LinearLayout.LayoutParams(0, -2, 1));
-        row.addView(ink.chip(Guide.optionName(feature, config.value(id)) + " ▾", false, v -> options(feature)));
+        TextView chip = ink.chip(Guide.optionName(feature, config.value(id)) + " ▾", false, v -> options(feature));
+        chip.setTag("chip:" + id);
+        row.addView(chip);
         row.setContentDescription(ink.t(feature.title + "，" + Guide.optionName(feature, config.value(id))));
         row.setOnClickListener(v -> options(feature));
         return row;
@@ -338,32 +345,69 @@ public final class PanelWindow extends Activity {
         return scroller;
     }
 
-    /** 锁屏主题：只列文字，当前项上下各压一条粗线；点一行立即保存，窗口不关。 */
+    /** 锁屏主题：只列文字，当前项用矩形边框标出；点一行立即保存，窗口不关。 */
     private View themeList() {
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
-        String current = config.value(THEME);
         List<String> values = ThemePrefs.visible(this);
+        themeRows.clear();
         if (values.isEmpty()) {
             list.addView(padded(note("没有可选主题"), 10, 10));
             return list;
         }
+        String current = config.value(THEME);
         for (int i = 0; i < values.size(); i++) {
             String value = values.get(i);
             boolean selected = value.equals(current);
-            if (selected) list.addView(mark());
+            // 每一项都自带边框背景：选中项黑框，其余纯白。切换时直接换背景 drawable，
+            // 旧边框那一圈被白底重画擦掉，不会出现两条横线分别属于两个主题的错觉。
+            LinearLayout wrap = new LinearLayout(this);
+            wrap.setOrientation(LinearLayout.VERTICAL);
+            wrap.setTag("theme:" + value);
+            wrap.setBackground(themeBackground(selected));
+            wrap.setPadding(ink.dp(6), ink.dp(2), ink.dp(6), ink.dp(2));
             TextView item = ink.text(Guide.optionName(FeatureCatalog.get(THEME), value), 16,
                     selected ? Ink.BOLD : Ink.REGULAR);
-            item.setPadding(ink.dp(4), ink.dp(12), ink.dp(4), ink.dp(12));
+            item.setPadding(ink.dp(4), ink.dp(10), ink.dp(4), ink.dp(10));
             item.setMinHeight(ink.dp(44));
             item.setGravity(Gravity.CENTER_VERTICAL);
             item.setContentDescription(ink.t((selected ? "当前主题，" : "") + item.getText()));
-            item.setOnClickListener(v -> { if (!busy && !value.equals(config.value(THEME))) commit(THEME, null, value); });
-            list.addView(item);
-            if (selected) list.addView(mark());
-            if (i < values.size() - 1) list.addView(ink.rule(1));
+            wrap.addView(item);
+            list.addView(wrap, new LinearLayout.LayoutParams(-1, -2));
+            themeRows.put(value, wrap);
+            item.setOnClickListener(v -> {
+                if (!busy && !value.equals(config.value(THEME))) commit(THEME, null, value);
+            });
+            if (i < values.size() - 1) list.addView(space(ink.dp(6)));
         }
         return list;
+    }
+
+    /** 当前项黑框、其余纯白无框；E-Ink 上必须重画白底才能擦掉旧边框。 */
+    private android.graphics.drawable.Drawable themeBackground(boolean selected) {
+        return selected ? ink.box(Ink.PAPER, Ink.INK, 2, 8)
+                : new ColorDrawable(Ink.PAPER);
+    }
+
+    private View space(int height) {
+        View view = new View(this);
+        view.setLayoutParams(new LinearLayout.LayoutParams(-1, height));
+        return view;
+    }
+
+    /**
+     * 只改主题列表的边框与字重，不碰配置、不重建窗口。
+     * 提交时先乐观调用它给出反馈；保存完成后不再整窗 render，避免 E-Ink 二次全刷。
+     */
+    private void highlightTheme(String value) {
+        for (java.util.Map.Entry<String, LinearLayout> entry : themeRows.entrySet()) {
+            LinearLayout row = entry.getValue();
+            boolean selected = entry.getKey().equals(value);
+            row.setBackground(themeBackground(selected));
+            TextView item = (TextView) row.getChildAt(0);
+            item.setTypeface(selected ? Ink.BOLD : Ink.REGULAR);
+            item.setContentDescription(ink.t((selected ? "当前主题，" : "") + item.getText()));
+        }
     }
 
     /** 「刷新格言」：只响应单击，不挂长按。 */
@@ -417,6 +461,7 @@ public final class PanelWindow extends Activity {
         toggle.setButtonDrawable(ink.switchDrawable());
         toggle.setChecked(shown);
         toggle.setContentDescription(ink.t(feature.title));
+        toggle.setTag("switch:" + feature.id);
         toggle.setOnClickListener(v -> flip(feature.id));
         return toggle;
     }
@@ -452,6 +497,29 @@ public final class PanelWindow extends Activity {
         commit(id, !config.requested(id), config.value(id));
     }
 
+    /**
+     * 提交期间的乐观局部反馈：只改被点的那一个控件，不重建整窗。
+     * E-Ink 上整窗 setContentView 会全刷两次（提交前 + 完成后），表现为卡片消失一下再出现；
+     * 这里改成就地翻开关 / 移高亮 / 改档位文字，保存成功就不再重绘。
+     */
+    private void preview(String id, Boolean enable, String value) {
+        if (cardRoot == null) return;
+        if (THEME.equals(id)) {
+            if (value != null) highlightTheme(value);
+            return;
+        }
+        View sw = cardRoot.findViewWithTag("switch:" + id);
+        if (sw instanceof CompoundButton && enable != null) {
+            ((CompoundButton) sw).setChecked(enable);
+            sw.jumpDrawablesToCurrentState();
+        }
+        View chip = cardRoot.findViewWithTag("chip:" + id);
+        if (chip instanceof TextView && value != null) {
+            FeatureDefinition feature = FeatureCatalog.get(id);
+            ((TextView) chip).setText(Guide.optionName(feature, value) + " ▾");
+        }
+    }
+
     /** {@code enable} 为 null：只改取值，不动开关（总开关关着改参数只落盘）。 */
     private void commit(String id, Boolean enable, String value) {
         if (busy) return;
@@ -461,7 +529,8 @@ public final class PanelWindow extends Activity {
         busy = true;
         pendingId = id;
         pendingEnabled = enable == null ? config.requested(id) : enable;
-        render();
+        // 只就地反馈被点的控件，不整窗重建（E-Ink 上整窗重建=卡片闪一下再出现）。
+        preview(id, enable, value);
         WORKER.execute(() -> {
             String failure = "";
             try {
@@ -486,12 +555,21 @@ public final class PanelWindow extends Activity {
                 busy = false;
                 pendingId = "";
                 if (isFinishing() || isDestroyed()) return;
-                if (loaded != null) { config = loaded; loadError = ""; }
+                if (!problem.isEmpty()) {
+                    // 失败：整窗回到落盘状态（罕见路径，闪一下可接受）。
+                    if (loaded != null) { config = loaded; loadError = ""; }
+                    render();
+                    new AlertDialog.Builder(this)
+                            .setTitle(ink.t("未完成")).setMessage(problem)
+                            .setPositiveButton(ink.t("知道了"), null).show();
+                    return;
+                }
+                if (loaded != null) config = loaded;
                 if (!loadFailure.isEmpty()) loadError = loadFailure;
-                render();
-                if (!problem.isEmpty()) new AlertDialog.Builder(this)
-                        .setTitle(ink.t("未完成")).setMessage(problem)
-                        .setPositiveButton(ink.t("知道了"), null).show();
+                // 成功：屏幕已在提交时就地更新；这里按落盘值再校准一次当前控件，
+                // 但绝不整窗 render（那是 E-Ink 上"卡片消失一下再出现"的根因）。
+                Boolean finalEnable = enable == null ? null : config.requested(id);
+                preview(id, finalEnable, config.value(id));
             });
         });
     }

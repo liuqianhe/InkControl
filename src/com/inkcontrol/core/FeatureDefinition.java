@@ -18,6 +18,8 @@ public final class FeatureDefinition {
      */
     public final boolean defaultOn;
     public final List<String> values, labels;
+    /** 自定义数值的下限，默认 1；个别项（如关射频前等待，后端最小 30 秒）按项覆盖。 */
+    private int numberMin = NUMBER_MIN;
 
     public FeatureDefinition(String id, String group, String title, String description,
             String role, String dependency, ApplyMode mode, boolean experimental,
@@ -42,6 +44,13 @@ public final class FeatureDefinition {
         if (values.length == 0 || values.length != labels.length) throw new IllegalArgumentException(id);
     }
 
+    /** 覆盖这一项自定义数值的下限（仅对 @number 项有意义）；须在 1–NUMBER_MAX 之间。 */
+    public void setNumberMin(int min) {
+        if (min < NUMBER_MIN || min > NUMBER_MAX) throw new IllegalArgumentException(id + " numberMin=" + min);
+        numberMin = min;
+    }
+    public int numberMin() { return numberMin; }
+
     /** 首个取值若是占位标记（@ 开头），默认值就是空串：不内置任何应用名单，由用户自己选。 */
     public String defaultValue() {
         String first = values.get(0);
@@ -64,7 +73,7 @@ public final class FeatureDefinition {
         // 纯页面项（@panel）没有自己的取值，配置里永远是空串
         if (acceptsPanel() && value.isEmpty()) return;
         if (acceptsCurve() && curve(value) != null) return;
-        if (acceptsNumber() && number(value) != null) return;
+        if (acceptsNumber() && number(value, numberMin) != null) return;
         if (acceptsApps() && appFilter(value) != null) return;
         // 「目标阅读器」存的是纯包名列表（如 io.legado.app.release,com.x），复用 apps() 的分段校验。
         if (acceptsPackages() && apps(value) != null) return;
@@ -81,10 +90,12 @@ public final class FeatureDefinition {
     public static final String NUMBER_TOKEN = "@number";
     public static final int NUMBER_MIN = 1, NUMBER_MAX = 999;
     /** 解析自定义整数；只接受 NUMBER_MIN–NUMBER_MAX 的纯数字，否则返回 null。 */
-    public static Integer number(String value) {
+    public static Integer number(String value) { return number(value, NUMBER_MIN); }
+    /** 按给定下限解析自定义整数；供对下限有额外要求的项使用。 */
+    public static Integer number(String value, int min) {
         if (value == null || !value.matches("[0-9]{1,3}")) return null;
         int parsed = Integer.parseInt(value);
-        return parsed >= NUMBER_MIN && parsed <= NUMBER_MAX ? parsed : null;
+        return parsed >= min && parsed <= NUMBER_MAX ? parsed : null;
     }
     /** 目录里的占位值；本身不是合法配置，只表示允许逗号分隔的包名名单。 */
     public static final String APPS_TOKEN = "@apps";
