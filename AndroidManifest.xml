@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.inkcontrol" android:versionCode="30" android:versionName="0.2.9-r30">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.inkcontrol" android:versionCode="31" android:versionName="0.3.1-r31">
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="29" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
@@ -10,6 +10,9 @@
         <activity android:name="com.inkcontrol.ui.MainActivity" android:exported="true" android:excludeFromRecents="true" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
+        <!-- 「自动刷新」的悬浮窗：快捷面板长按那一格、桌面长按的「刷新」快捷方式都直接开它，
+             不再跳进墨控里翻到分类页。白底黑框卡片浮在当前界面上，点外面就关。 -->
+        <activity android:name="com.inkcontrol.ui.RefreshWindow" android:exported="true" android:theme="@style/InkOverlay" android:excludeFromRecents="true" android:taskAffinity="" android:noHistory="true" />
         <activity android:name="com.inkcontrol.ui.PanelToggleActivity" android:exported="true" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true" android:taskAffinity="" android:noHistory="true" />
         <!-- 「刷新格言」的无界面入口：桌面快捷方式与 am start 都走它，不会打开墨控主界面。 -->
         <activity android:name="com.inkcontrol.ui.MottoActivity" android:exported="true" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true" android:taskAffinity="" android:noHistory="true" />

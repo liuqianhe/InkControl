@@ -29,7 +29,9 @@ IC_LIB={shlex.quote(posix(SCHEMA))}
 '''
     def tearDown(self): self.tmp.cleanup()
     def shell(self, text, expected=0):
-        result = subprocess.run([BASH,'--noprofile','--norc','-s'],input=self.base+text,capture_output=True,text=True,encoding='utf-8',timeout=60)
+        # 单条用例在本机满负载下最慢约 58 秒（display.dynamic 的所有权切换要等状态机走完），
+        # 60 秒上限刚好会被压过，给到 120 秒；超时仍视为失败。
+        result = subprocess.run([BASH,'--noprofile','--norc','-s'],input=self.base+text,capture_output=True,text=True,encoding='utf-8',timeout=120)
         self.assertEqual(result.returncode,expected,result.stdout+result.stderr)
         return result.stdout
     def test_all_defaults_disabled(self):
@@ -38,8 +40,12 @@ IC_LIB={shlex.quote(posix(SCHEMA))}
         # 「截屏便签对齐尺寸」同样是 defaultOn（不缩的话原厂那一格比补上来的按钮大一圈）；
         # 翻页动画的风格／速度／分块数是必选参数，没有开关、恒为开启。
         # 所以它们在默认配置里就写 1；其余开关仍必须全部是 0。
-        default_on = {'lock.ext.wifi', 'lock.ext.bt', 'lock.ext.audio', 'lock.ext.airplane',
-                      'qs.panel.pinsize', 'pageanim.style', 'pageanim.spacing', 'pageanim.bands'}
+        # 与 FeatureCatalog 的 REQUIRED / defaultOn 保持一致：书封叠加五项、「显示信息修改」四项、
+        # 翻页动画的三项必选参数与 vkey、截屏便签对齐尺寸、开机自启。
+        default_on = {'lock.cover.overlay', 'lock.cover.hint', 'lock.cover.battery', 'lock.cover.status', 'lock.cover.halo',
+                      'lock.ext.wifi', 'lock.ext.bt', 'lock.ext.audio', 'lock.ext.airplane',
+                      'qs.panel.pinsize', 'pageanim.style', 'pageanim.spacing', 'pageanim.bands', 'pageanim.vkey',
+                      'module.autostart'}
         for line in self.config.read_text().splitlines():
             key,value=line.split('=',1)
             if key not in ('version','revision') and not key.endswith('.value'):
@@ -79,11 +85,13 @@ IC_LIB={shlex.quote(posix(SCHEMA))}
         self.shell('if ic_validate "$IC_CONFIG"; then exit 90; fi\n')
     def test_refresh_interval_accepts_custom_number(self):
         original=self.config.read_text()
+        # 出厂档会随选项表调整（现在是 2 次），读当前值再替换，别把默认档写死。
+        interval=[l.split('=',1)[1] for l in original.splitlines() if l.startswith('refresh.interval.value=')][0]
         for good in ('3','1','42','999'):
-            self.config.write_text(original.replace('refresh.interval.value=5','refresh.interval.value='+good),encoding='utf-8')
+            self.config.write_text(original.replace('refresh.interval.value='+interval,'refresh.interval.value='+good),encoding='utf-8')
             self.shell('ic_validate "$IC_CONFIG"\n')
         for bad in ('0','1000','abc','-1','@number','@curve','3.5',' 3'):
-            self.config.write_text(original.replace('refresh.interval.value=5','refresh.interval.value='+bad),encoding='utf-8')
+            self.config.write_text(original.replace('refresh.interval.value='+interval,'refresh.interval.value='+bad),encoding='utf-8')
             self.shell('if ic_validate "$IC_CONFIG"; then exit 90; fi\n')
         for key,value in (('refresh.delay','3'),('motion.hold','3')):
             self.config.write_text(original.replace(key+'.value=0',key+'.value='+value),encoding='utf-8')
@@ -356,7 +364,9 @@ echo "mark=$(test -f "$IC_WIFI_MARK" && echo yes || echo no) net=$(test -e "$IC_
         self.shell('ic_enabled desktop.icons\n')
     def test_hot_properties_are_independent_and_off_by_default(self):
         output=self.shell('setprop() { echo "$1=$2"; }\nic_properties\n')
-        expected={'debug.inkcontrol.sampling=0','debug.inkcontrol.cache=0','debug.eink.lock.dither=stock','debug.eink.video.dither=blue'}
+        expected={'debug.inkcontrol.sampling=0','debug.inkcontrol.cache=0','debug.eink.lock.dither=stock','debug.eink.video.dither=blue',
+                  'debug.eink.alg.stock=0','debug.inkcontrol.fusion=0','debug.inkcontrol.fusion.armed=0',
+                  'debug.inkcontrol.fusion.reader=0','debug.inkcontrol.fusion.drive=0'}
         expected.update('debug.eink.alg.'+scope+'=default' for scope in ('clear','reading','fast','extreme','video'))
         expected.update('debug.eink.hyst.'+scope+'=default' for scope in ('fast','extreme','video'))
         self.assertEqual(set(output.splitlines()),expected)

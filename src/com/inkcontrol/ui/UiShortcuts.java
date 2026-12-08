@@ -42,15 +42,23 @@ public final class UiShortcuts {
      * 它没有 {@code FeatureDefinition}，凡是要查功能目录的地方都得先判这个 id。
      */
     static final String MOTTO = "motto.refresh";
+    /**
+     * 「自动刷新」也走自己的出口：桌面长按点它开的是悬浮窗（{@link RefreshWindow}），
+     * 不再进墨控主界面。「刷新格言」之外的入口都要判这个 id。
+     */
+    public static final String REFRESH = "refresh.master";
     /** 快捷方式点击时的 action，保证和其它入口（LAUNCHER）区分开。 */
     public static final String ACTION = "com.inkcontrol.SHORTCUT";
+    /** 自动刷新悬浮窗那条快捷方式用的 action，和进主界面的 {@link #ACTION} 分开。 */
+    public static final String ACTION_WINDOW = RefreshWindow.ACTION;
     /** 传功能 id 的 extra。 */
     public static final String EXTRA = "feature";
     /**
      * 结构版本。改了「桌面挂几条」这种结构就加一，否则 applied 里记的签名和以前一样，
      * 升级后不会重写，桌面还停在旧的那几项上。
+     * 4 → 5：自动刷新那条从「进主界面」改成「开悬浮窗」，得重写一次桌面上的快捷方式。
      */
-    private static final String ENTRY_REVISION = "4";
+    private static final String ENTRY_REVISION = "5";
     private static final String TAG = "InkControl-Shortcut";
 
     /**
@@ -149,9 +157,11 @@ public final class UiShortcuts {
             String name = motto ? "格言" : shortName(feature);
             // 「刷新格言」是就地动作，不落任何页面：戳透明的 MottoActivity 发完广播就结束，
             // 不会像以前那样把墨控主界面一起拉起来。
+            // 「自动刷新」开的是它自己的悬浮窗，同样不进主界面。
             // ShortcutInfo 要求 intent 必须带 action（`setIntent` 会直接抛 IllegalArgumentException），
             // 所以透明页那条也套上对外 action，顺带让 dumpsys shortcut 里能一眼认出来。
             Intent intent = motto ? new Intent(MottoCommand.ACTION).setClass(context, MottoActivity.class)
+                    : REFRESH.equals(id) ? windowIntent(context)
                     : new Intent(ACTION)
                     .setClass(context, MainActivity.class)
                     .putExtra(EXTRA, id)
@@ -176,6 +186,16 @@ public final class UiShortcuts {
             Log.w(TAG, "桌面不接受快捷方式：" + failure.getClass().getSimpleName() + " " + failure.getMessage());
             return false;
         }
+    }
+
+    /**
+     * 自动刷新的悬浮窗：桌面长按点「刷新」直接开这张卡片，不进墨控主界面。
+     * 升级前留下的旧快捷方式还指回主界面，那边也会转到同一条（见 MainActivity.shortcutTarget）。
+     */
+    static Intent windowIntent(Context context) {
+        return new Intent(ACTION_WINDOW)
+                .setClass(context, RefreshWindow.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
     }
 
     /**

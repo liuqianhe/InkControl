@@ -119,12 +119,13 @@ ic_validate() {
       # 从后一版降回时配置里会残留这两行，同样放行，App 下次保存时自然清掉；
       # 「设备状态」四项逐项开关（lock.ext.wifi/bt/audio/airplane）现在是正式功能，已并入 known；
       # 旧配置里可能残留同名行，legacy 里继续放行只写了半行的老数据。
-      # 旧配置的 lock.notify.value=ext 也照旧放行（ext 是纯字母，走 fontpath 兜底即通过）；
+      # 旧配置的 lock.notify.value=ext 也照旧放行（单独列出，不再靠 fontpath 兜底）；
+      # fontpath 兜底只对 @font / @path 两类键生效，否则任何键都能靠「纯字母」混过校验。
       # App 侧解析时会把它迁成 lock.ext=1 并在下次保存时重写。
       # 「亮屏时间」的档位一开始按秒存（60/120/300/600/1800），后来改成分钟（1/2/5/10/30）：
       # 读到旧的秒值先折算成分钟再校验，否则升级装模块时会判「配置无效」。
       # 容忍旧配置里的残留键，升级不卡开机
-      {key=$1; if(sub(/\.value$/,"",key)) {if(key=="sys.screen.timeout") {if($2=="60") $2="1"; else if($2=="120") $2="2"; else if($2=="300") $2="5"; else if($2=="600") $2="10"; else if($2=="1800") $2="30"} legacy=(key ~ /^(font2\.(dir|pick|saf)|fix\.google|lock\.notifyhide|wave\.master|lock\.ext\.(wifi|bt|audio|airplane)|desktop\.font|qs\.pinlaunch|sys\.lock\.timeout)$/) ? 1 : 0; if((!known[key] && !legacy) || $2=="@curve" || $2=="@number" || $2=="@apps" || $2=="@packages" || $2=="@countdowns" || $2=="@path" || $2=="@font" || $2=="@panel" || $2=="@package" || (index("," choices[key] ",", "," $2 ",")==0 && !curve(choices[key], $2) && !number(choices[key], $2) && !apps(choices[key], $2) && !pkgs(choices[key], $2) && !countdowns(choices[key], $2) && !pkgone(choices[key], $2) && !(index("," choices[key] ",", ",@packages,")==0 && fontpath($2)))) bad=1}
+      {key=$1; if(sub(/\.value$/,"",key)) {if(key=="sys.screen.timeout") {if($2=="60") $2="1"; else if($2=="120") $2="2"; else if($2=="300") $2="5"; else if($2=="600") $2="10"; else if($2=="1800") $2="30"} legacy=(key ~ /^(font2\.(dir|pick|saf)|fix\.google|lock\.notifyhide|wave\.master|lock\.ext\.(wifi|bt|audio|airplane)|desktop\.font|qs\.pinlaunch|sys\.lock\.timeout)$/) ? 1 : 0; if((!known[key] && !legacy) || $2=="@curve" || $2=="@number" || $2=="@apps" || $2=="@packages" || $2=="@countdowns" || $2=="@path" || $2=="@font" || $2=="@panel" || $2=="@package" || (index("," choices[key] ",", "," $2 ",")==0 && !curve(choices[key], $2) && !number(choices[key], $2) && !apps(choices[key], $2) && !pkgs(choices[key], $2) && !countdowns(choices[key], $2) && !pkgone(choices[key], $2) && !((index("," choices[key] ",", ",@font,")>0 || index("," choices[key] ",", ",@path,")>0) && fontpath($2)) && !(key=="lock.notify" && $2=="ext") && !($2=="" && index("," choices[key] ",", ",@panel,")>0) && !(legacy && fontpath($2)))) bad=1}
        else {legacy=(key ~ /^(font2\.(dir|pick|saf)|fix\.google|lock\.notifyhide|wave\.master|lock\.ext\.(wifi|bt|audio|airplane)|desktop\.font|qs\.pinlaunch|sys\.lock\.timeout)$/) ? 1 : 0; if((!known[key] && !legacy) || ($2!="0" && $2!="1")) bad=1}}
       END {
         if(!seen["version"] || !seen["revision"]) bad=1
@@ -163,7 +164,7 @@ ic_supported() {
 }
 ic_ready() {
     ic_supported && [ -f "$IC_MODULE/module.prop" ] && [ ! -f "$IC_MODULE/disable" ] && [ ! -f "$IC_MODULE/remove" ] &&
-        [ "$(sed -n 's/^version=//p' "$IC_MODULE/module.prop")" = '0.2.9-r30' ] && [ ! -f "$IC_STATE/error" ] || return 1
+        [ "$(sed -n 's/^version=//p' "$IC_MODULE/module.prop")" = '0.3.1-r31' ] && [ ! -f "$IC_STATE/error" ] || return 1
     ! ic_module_conflict >/dev/null
 }
 # 同样替换显示库或配置守护的 Magisk 模块会与墨控争用同一文件；启用时拒绝加载。

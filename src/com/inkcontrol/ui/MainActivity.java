@@ -46,8 +46,8 @@ public final class MainActivity extends Activity {
     private static final String QUICK_EXTRA = "quick";
     /** 面板长按「墨控快捷设置」：带 home=1 进来，不管上次停在哪儿都回首页。 */
     private static final String HOME_EXTRA = "home";
-    /** 面板长按「自动刷新 / 遮挡息屏」：带分类名进来，落到该大功能的分类页而不是单项详情。 */
-    private static final String CATEGORY_EXTRA = "category";
+    /** 面板长按「遮挡息屏 / 翻页动画」、悬浮窗底部的「详细设置」：带分类名进来，落到该大功能的分类页而不是单项详情。 */
+    static final String CATEGORY_EXTRA = "category";
     /** 落到大功能页之后要滚到哪一行（面板长按「全刷扫过」用它定位到 02 那一组）。 */
     private static final String FOCUS_EXTRA = "focus";
     /** 「快捷设置」页不是 Guide 里的分类（首页不列），只是借分类位渲染一个独立页面。 */
@@ -178,6 +178,8 @@ public final class MainActivity extends Activity {
             categoryTarget(getIntent());
             homeTarget(getIntent());
         }
+        // 旧快捷方式转到悬浮窗时这里已经结束了自己，别再往下读配置、画页面。
+        if (isFinishing()) return;
         // 面板点一下开关改的是同一份配置，但发起方是系统界面；App 里拿的是打开页面时的
         // 旧快照。只监听面板那条专用通知，App 自己保存时不会触发，避免和提交流程打架。
         panelObserver = new android.database.ContentObserver(noticeHandler) {
@@ -219,6 +221,13 @@ public final class MainActivity extends Activity {
             message = "已刷新锁屏格言，锁一次屏就能看到新的";
             messageFailed = false;
             scheduleNoticeDismiss();
+            return;
+        }
+        // 「自动刷新」现在是独立的悬浮窗：桌面上的那条快捷方式已直接指向它，
+        // 这里只为升级前留下的旧入口兜底——直接转过去并结束自己，免得先闪一下首页。
+        if (UiShortcuts.REFRESH.equals(id)) {
+            startActivity(UiShortcuts.windowIntent(this));
+            finish();
             return;
         }
         String target = Guide.destination(id);
@@ -279,6 +288,7 @@ public final class MainActivity extends Activity {
         }
         if (!UiShortcuts.ACTION.equals(intent.getAction())) return;
         shortcutTarget(intent);
+        if (isFinishing()) return;
         scroll = null;
         render();
     }
@@ -1239,13 +1249,29 @@ public final class MainActivity extends Activity {
         body.addView(card(box));
     }
 
+    /**
+     * 「自动刷新 → 节奏」这一组：调档本身就是全部操作，没有需要先读说明再决定的细节。
+     * 于是整行点开单选列表，不再保留「选档 + 说明」的详情页——从这一行永远走不到那一页。
+     */
+    private static boolean inlineOptions(String id) {
+        return id.equals("refresh.interval") || id.equals("refresh.debounce")
+                || id.equals("refresh.delay") || id.equals("refresh.period");
+    }
+
     /** 一行「标签 + 当前值 ▾」：点右侧出单选列表，点标签进原详情页（自定义值、预览都在那里）。 */
     private View dropdownRow(FeatureDefinition f, String label) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(ink.dp(14), ink.dp(13), ink.dp(12), ink.dp(13));
         TextView title = ink.text(label, 17, Ink.MEDIUM);
-        title.setOnClickListener(v -> openFeature(f.id));
+        if (inlineOptions(f.id)) {
+            row.setOnClickListener(v -> showOptionDialog(f, label));
+            row.setBackground(ink.pressable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT),
+                    ink.box(Ink.PAPER, Ink.INK, 1.5f, 0)));
+            title.setOnClickListener(v -> showOptionDialog(f, label));
+        } else {
+            title.setOnClickListener(v -> openFeature(f.id));
+        }
         row.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         String value = snapshot.config.value(f.id);
         row.addView(ink.chip(Guide.optionName(f, value) + " ▾", false, v -> showOptionDialog(f, label)));
@@ -1494,6 +1520,14 @@ public final class MainActivity extends Activity {
         result.remove(FeatureDefinition.PATH_TOKEN);
         result.remove(FeatureDefinition.FONT_TOKEN);
         result.remove(FeatureDefinition.PACKAGE_TOKEN);
+        // 数值项的预设按数值升序显示：目录里的首值是出厂默认（触发次数是 2 次，不是最小的那个），
+        // 直接照目录顺序排会出现「5次、1次、2次…」。非数值档位（合并间隔的「关闭」）排最后。
+        // 只影响显示顺序，默认值仍取目录首值。
+        if (f.acceptsNumber()) Collections.sort(result, (left, right) -> {
+            Integer a = FeatureDefinition.number(left), b = FeatureDefinition.number(right);
+            if (a == null || b == null) return a == null ? (b == null ? 0 : 1) : -1;
+            return Integer.compare(a, b);
+        });
         return result;
     }
 
@@ -3626,7 +3660,9 @@ public final class MainActivity extends Activity {
         body.addView(spaced(card(column(
                 heading("长按桌面图标", 18),
                 spaced(paragraph("长按桌面上的「墨控」图标，弹出的菜单里直接列出下面这几项，点一个就到对应功能页，"
-                        + "不再多一层面板。最多 " + UiShortcuts.MAX + " 个。", 14), 8),
+                        + "不再多一层面板。最多 " + UiShortcuts.MAX + " 个。"
+                        + "「自动刷新」是例外：点它弹出设置卡片，总开关和节奏都在卡片里改，"
+                        + "卡片底部的「详细设置」再进墨控看完整设置。", 14), 8),
                 spaced(paragraph("说明：这几条是安卓的「动态快捷方式」，桌面把它们画成一列「图标 + 名字」，"
                         + "和系统自带的「分享 / 冻结 / 卸载」那一行是同一块菜单的不同样式。"
                         + "名字只留两三个字，字多了会被桌面截成「遮挡息…」。", 13), 8))), 16));

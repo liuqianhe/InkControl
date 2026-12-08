@@ -80,7 +80,7 @@ adb shell input swipe 647 1395 647 1395 120
 2. 从 `mButtonsParent` / `mContext` 取容器与上下文，按资源名取 `ink_screen_button_item` 布局；把原厂「截屏便签」按钮摘下来复用（它可能被排到别的位次）。
 3. 按 `qs.panel.btn1` … `qs.panel.btn5` 的取值摆最多五个位置，都标 `two`，与原厂单行同排；`InkButtonsParent` 按每行个数平分宽度（容器 680px：四格 170px、五格 136px），面板高度不变。出厂顺序是 WiFi / 蓝牙 / 自动刷新 / 翻页动画 / 截屏便签，`恢复默认顺序` 一键回到这套。并排超过四个时 `click_region` 固定 100dp 会把「墨控快捷设置」这类六字动作裁掉两头，`fitCells()` 会把 `click_region` 撑满整格、文字从 12sp 逐级缩到放得下（最小 9sp）；撑宽只改 `LayoutParams.width`，不能新建 LayoutParams（模板里 `click_region` 带 16dp 上边距，整体换掉图标会顶到格子最上面）。App 里换位是**拖把手**：按住左侧三条横线上下拖，松手后把整排动作整体搬一次（只写真的动了的那几格）。
 4. 动作表见 `FeatureCatalog.PANEL_ACTIONS`：控制中心那套（WiFi、蓝牙、铃声、飞行模式、手电筒、自动旋转、整屏翻页、免打扰、省电模式、悬浮球）、墨控自己的开关（自动刷新 / 锁屏主题 / 遮挡息屏 / 翻页动画 / 全刷扫过）、就地动作「刷新格言」、「墨控快捷设置」、原厂「截屏便签」、任意应用包名、以及 `PANEL_NONE`（这一格不显示）。取值非法时退回该位置的默认值。
-5. 长按是「跳去设置」：WiFi / 蓝牙跳系统设置页；墨控的几项用 `category=<分类名>` extra 落到对应的大功能页（这几项**点一下**才是就地开关；锁屏主题点一下也走长按这条，去挑样式），全刷扫过再带 `focus=motion.gc_clear` 让「动画」页直接滚到 `02 全刷扫过`，刷新格言落到「锁屏显示」页。跳转前一律收起面板。「墨控快捷设置」点一下带 `quick=1` 进快捷设置页，长按带 `home=1` 直接打开墨控首页——它没有「设置页」可跳，长按就是「我要用整个 App」。
+5. 长按是「跳去设置」：WiFi / 蓝牙跳系统设置页；墨控自己的几项用 `category=<分类名>` extra 落到对应的大功能页（这几项**点一下**才是就地开关；锁屏主题点一下也走长按这条，去挑样式），全刷扫过再带 `focus=motion.gc_clear` 让「动画」页直接滚到 `02 全刷扫过`，刷新格言落到「锁屏显示」页。跳转前一律收起面板。「自动刷新」是例外：长按直接开它自己的悬浮窗（见第六节），不跳墨控。「墨控快捷设置」点一下带 `quick=1` 进快捷设置页，长按带 `home=1` 直接打开墨控首页——它没有「设置页」可跳，长按就是「我要用整个 App」。
 6. 「刷新格言」不是开关，也不是功能项：点一下由 `run()` 直接发 `com.inkcontrol.action.LOCK_MOTTO_NEXT` 给本进程（SystemUI）的锁屏 Hook，由它反射原厂 `MottoHelper.getNextMotto()` 换下一条并提示。桌面快捷方式里的同名项走同一条广播。
 7. `qs.panel.close` 控制点完是否收起；`qs.panel.pinsize` 把原厂「截屏便签」的 28dp 图标 / 12sp 文字与补上的按钮对齐。总开关 `qs.panel` 关闭时完全走原厂，不摘按钮、不换顺序、不缩尺寸。
 
@@ -93,7 +93,33 @@ adb shell input swipe 647 1395 647 1395 120
 - 不要用 `save()` 自带的 `/config` 通知刷界面，那是给注入进程的。
 - **App 被强制停止后面板开关会失败**：厂商进程管控禁止 SystemUI 拉起被 force-stop 包的 provider（`Unknown authority com.inkcontrol.state`）。`PanelHook.toggle` 的 catch 里改为显式 `startActivity` 拉起透明的 `PanelToggleActivity`（`noHistory` / `excludeFromRecents`），由应用进程转交 `ConfigProvider.toggle` 后立刻 finish；带上显式的 `enabled` 保证重试幂等。写配置仍必须由墨控进程完成，但拉起的是无界面空壳，UI 同步不要求 App 常驻。
 
-## 六、相关结论
+## 六、长按「自动刷新」：悬浮窗（`RefreshWindow`）
+
+面板上「自动刷新」那一格长按、以及桌面长按图标弹出的「刷新」快捷方式，都直接开
+`src/com/inkcontrol/ui/RefreshWindow.java`——一张白底黑框的悬浮卡片，不再跳进墨控里翻分类页。
+
+| 项 | 做法 |
+| --- | --- |
+| 窗口 | 对话框主题 `@style/InkOverlay`（`Theme.Material.Light.Dialog.NoActionBar` + 透明背景 + 不变暗 + 无动画），卡片自己画边框；卡片收窄（两侧各留 35dp），点卡片外面、按返回或「关闭」都关 |
+| 声明 | `AndroidManifest.xml` 里 `exported="true"`（面板在 SystemUI 进程里要能拉起来）、`noHistory` + `taskAffinity=""` + `excludeFromRecents` |
+| 内容 | 只放常改的两块：`refresh.master` 总开关 + 节奏（`refresh.interval` / `refresh.debounce` / `refresh.delay` / `refresh.period`）。触发方式（`refresh.touch` / `refresh.key` / `refresh.reading`）与应用名单（`refresh.apps`）属于「定一次就不动」的设置，仍留在墨控 |
+| 档位 | 触发次数出厂默认 2 次，档位 1 / 2 / 3 / 4 / 5 / 10 次 + 自定义；墨控「自动刷新 → 节奏」那四项改成整行点开档位列表，不再进「说明 + 选择」的详情页（`MainActivity.inlineOptions()`） |
+| 出口 | 卡片最下面「详细设置 ›」用 `category=自动刷新` 打开 `MainActivity`（`NEW_TASK` + `CLEAR_TOP` + `SINGLE_TOP`），落到墨控的「自动刷新」分类页，再顺手关掉卡片 |
+| 读 | `ApplicationServices.configuration()`，每次打开都重读，和墨控里看到的是同一份 `configuration.txt` |
+| 写 | `FeatureService.change()` / `changeValue()`，与 App 内开关完全同一条链路（含依赖校验与 root 下发）；改参数而总开关关着时只落盘，不顺手打开 |
+| 同步 | 写成功后发 `content://com.inkcontrol.state/panel-toggle`，停在前台的墨控界面收到后重读重画；SystemUI 靠 `save()` 自带的 `/config` 通知重读配置 |
+
+进悬浮窗前必须先把面板收起（`PanelHook.longPress` 里先 `hidePanel(window)`）：`InkPopWindow` 是
+`type=0x7d9` 的系统悬浮窗，盖在 Activity 上面，不收起会把卡片压住。卡片只改配置，面板按钮的开／关
+状态在下次唤起时按新配置重新算。
+
+`RefreshWindow` 的 action 是 `com.inkcontrol.REFRESH_WINDOW`，外部也能直接开：
+
+```sh
+adb shell am start -n com.inkcontrol/com.inkcontrol.ui.RefreshWindow
+```
+
+## 七、相关结论
 
 - 「截屏便签」在 `InkPopWindow`，`qs.extend`（放开第三方 QS 磁贴）在 `TileQueryHelper`，两者不是一回事。
 - 面板按钮按字符串配置动态生成，新增/替换按钮不必改资源表，替换视图或监听器字段即可。

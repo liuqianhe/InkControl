@@ -57,8 +57,9 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
  * 不显示）。五个位置都标 {@code two}，与原厂单行同排，面板高度不变（{@code InkButtonsParent} 按
  * 每行个数平分宽度）。
  *
- * <p>长按是「跳去设置」：WiFi、蓝牙跳系统设置页；「自动刷新」「遮挡息屏」跳墨控里对应的
- * 大功能分类页，「锁屏主题」跳样式选择那一页。跳转前一律收起面板（不给开关）。
+ * <p>长按是「跳去设置」：WiFi、蓝牙跳系统设置页；「遮挡息屏」「翻页动画」「全刷扫过」跳墨控里
+ * 对应的大功能分类页，「锁屏主题」跳样式选择那一页，「自动刷新」则直接打开它自己的悬浮窗
+ * （{@code RefreshWindow}，与墨控读写同一份配置）。跳转前一律收起面板（不给开关）。
  *
  * <p>动作都走系统界面本进程的权限，跟下拉磁贴同一套开关；墨控自己的三项要写配置并交给后端
  * 应用，所以经由墨控的 {@code content://com.inkcontrol.state} 的 {@code toggle} 接口，由应用
@@ -376,6 +377,7 @@ public class PanelHook implements IXposedHookLoadPackage {
     /**
      * 长按一律「跳去设置」，跳之前直接把面板收起来——面板挡着半屏，跳过去也没用，
      * 所以这一条不给开关。没有对应设置页的动作（铃声、手电筒等）就不响应。
+     * 「自动刷新」开的是它自己的悬浮窗，同样先把面板收起来（不然卡片会被面板压住）。
      */
     private static void longPress(Context context, Object window, String action) {
         if ("wifi".equals(action)) { hidePanel(window); openSettings(context, Settings.ACTION_WIFI_SETTINGS); return; }
@@ -402,10 +404,12 @@ public class PanelHook implements IXposedHookLoadPackage {
         String id = feature(action);
         if (id == null) return;
         hidePanel(window);
-        // 「自动刷新」「遮挡息屏」「翻页动画」「全刷扫过」各是一整组开关，长按要落到大功能那一页，别停在
+        // 「自动刷新」长按不再跳进墨控：直接开它自己的悬浮窗，触发方式、节奏和应用名单都在卡片里改。
+        // 卡片与墨控读写同一份配置，改完两边状态一致（见 RefreshWindow）。
+        if ("refresh".equals(action)) { openRefreshWindow(context); return; }
+        // 「遮挡息屏」「翻页动画」「全刷扫过」各是一整组开关，长按要落到大功能那一页，别停在
         // 总开关 / 遮挡息屏这一项的说明页。分类名取功能目录的 group，和首页卡片用的是同一份名字。
-        if ("refresh".equals(action) || "cover".equals(action) || "pageanim".equals(action)
-                || "gcsweep".equals(action)) {
+        if ("cover".equals(action) || "pageanim".equals(action) || "gcsweep".equals(action)) {
             // 全刷扫过是「动画」里的一个小节：多带一个 focus，落到那一页后滚到它所在的分组。
             Intent intent = new Intent().putExtra(CATEGORY_EXTRA, FeatureCatalog.get(id).group);
             if ("gcsweep".equals(action)) intent.putExtra(FOCUS_EXTRA, GCSWEEP);
@@ -414,6 +418,23 @@ public class PanelHook implements IXposedHookLoadPackage {
         }
         // 锁屏主题的详情就是样式选择器，仍走桌面快捷方式那条通道直达那一页。
         start(context, new Intent(UiShortcuts.ACTION).putExtra(UiShortcuts.EXTRA, id));
+    }
+
+    /**
+     * 长按「自动刷新」打开的悬浮窗。它是个对话框式的 Activity（白底黑框卡片），不是系统悬浮窗：
+     * 建 overlay 窗口要 SYSTEM_ALERT_WINDOW，而卡片只是「浮在当前界面上」，用 Activity 更省事，
+     * 也能直接用墨控自己的进程写配置。面板已经在上一步收起来了，不收起会盖住卡片。
+     */
+    private static void openRefreshWindow(Context context) {
+        try {
+            context.startActivity(new Intent("com.inkcontrol.REFRESH_WINDOW")
+                    .setComponent(new ComponentName("com.inkcontrol", "com.inkcontrol.ui.RefreshWindow"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                            | Intent.FLAG_ACTIVITY_NO_ANIMATION));
+        } catch (Throwable error) {
+            XposedBridge.log(TAG + "open refresh window failed: " + error);
+            MAIN.post(() -> toast(context, "打不开自动刷新设置"));
+        }
     }
 
     /** 墨控自己的开关对应的功能 id；不是这几项返回 null。 */
