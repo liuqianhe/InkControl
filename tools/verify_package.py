@@ -13,7 +13,7 @@ import zipfile
 REQUIRED_ON = {'pageanim.style', 'pageanim.spacing', 'pageanim.bands'}
 DEFAULT_ON = {'lock.cover.overlay', 'lock.cover.hint', 'lock.cover.battery', 'lock.cover.status',
               'lock.cover.halo', 'lock.ext.wifi', 'lock.ext.bt', 'lock.ext.audio', 'lock.ext.airplane',
-              'pageanim.vkey', 'qs.panel.pinsize', 'module.autostart'}
+              'pageanim.vkey', 'qs.panel.pinsize', 'qs.panel.status', 'module.autostart'}
 ON_BY_DEFAULT = REQUIRED_ON | DEFAULT_ON
 
 

@@ -24,6 +24,7 @@ import com.inkcontrol.core.FeatureCatalog;
 import com.inkcontrol.core.FeatureDefinition;
 import com.inkcontrol.platform.ApplicationServices;
 import com.inkcontrol.platform.ConfigProvider;
+import com.inkcontrol.platform.QuickPrefs;
 import com.inkcontrol.platform.ThemePrefs;
 
 import java.util.ArrayList;
@@ -242,14 +243,29 @@ public final class PanelWindow extends Activity {
         } else if (PAGE_THEME.equals(page)) {
             body.addView(themeList());
         } else {
-            body.addView(quick("wave.lock", PAGE_WAVE));
-            body.addView(quick("lock.style", PAGE_THEME));
-            body.addView(quick("refresh.master", PAGE_REFRESH));
-            body.addView(quick("pageanim.master", PAGE_ANIM));
+            // 哪些行显示由墨控里的「快捷设置项」勾选决定（纯界面偏好，不影响功能开关）。
+            List<String> shown = QuickPrefs.visible(this);
+            for (String id : shown) {
+                if ("sys.wifi.sleep".equals(id) || "sys.screen.timeout".equals(id)) {
+                    // 这两项主要是选档位（WLAN 休眠策略 / 亮屏时间），直接放档位行就地改。
+                    body.addView(valueRow(id));
+                } else {
+                    body.addView(quick(id, quickTarget(id)));
+                }
+            }
             body.addView(ink.rule(1));
             body.addView(mottoRow());
         }
         return body;
+    }
+
+    /** 快捷页每一行点名称后要跳到的子页；返回 null 表示没有子页可跳。 */
+    private String quickTarget(String id) {
+        if ("wave.lock".equals(id)) return PAGE_WAVE;
+        if ("lock.style".equals(id)) return PAGE_THEME;
+        if ("refresh.master".equals(id)) return PAGE_REFRESH;
+        if ("pageanim.master".equals(id)) return PAGE_ANIM;
+        return null;
     }
 
     // ───────────────────────── 行 ─────────────────────────

@@ -259,6 +259,10 @@ public final class FeatureCatalog {
         // 原厂那个「截屏便签」的图标和文字都比补上来的按钮大一圈（原厂按整块面板的尺寸画，
         // 补上的按 28dp 图标 / 12sp 文字），默认缩到同一档，并排的几个按钮才齐平。
         add("qs.panel.pinsize", "快捷面板修改", "截屏便签对齐尺寸", "把原厂「截屏便签」的图标和文字缩到和补上的按钮一样大", "systemui", "qs.panel", HOT, false, "default", "统一尺寸", true);
+        // 按钮下方显示 on/off 状态：默认开启（defaultOn），升级后旧配置没这个键也照样显示。
+        // 用英文 on/off 而不是中文「开/关」——小字号下「开」「关」在小屏上容易误读。
+        add("qs.panel.status", "快捷面板修改", "按钮显示 on/off", "在 WiFi、蓝牙、飞行模式、自动刷新、翻页动画、遮挡息屏这几个按钮文字下显示开关状态",
+                "systemui", "qs.panel", HOT, false, "default", "显示状态", true);
         add("experiment.cache", "实验室", "GPU 参数缓存", "提交阶段局部优化，不承诺整机提速", "backend", "display.gpu", HOT, true, "default", "缓存uniform位置");
         add("experiment.video", "实验室", "视频抖动算法", "关闭时使用 GPU 蓝噪声；可改用原厂误差扩散对比", "backend", "display.gpu", HOT, true, "blue,stock", "蓝噪声与迟滞,原厂误差扩散");
         add("refresh.master", "自动刷新", "自动刷新", "按点击、按键或阅读界面判断何时刷新", "system", "", HOT, true, "default", "启用自动刷新");

@@ -124,10 +124,12 @@ final class Guide {
                 {"稳定性", "fix.exceptions", "fix.configlock", "guard.config"}, {"刷新行为", "fix.modes", "fix.video"},
                 {"安全", "fix.permissions", "fix.safeime"}, {"控制中心", "qs.extend"}, {"导航栏", "navbar.white"},
                 {"备份", "sys.backup", "sys.config"}});
+        // 「按钮显示 on/off」收在「快捷面板按钮」详情页里（和 close/pinsize 一样是 nested），
+        // 这样本分类只有一个导航入口，点分类卡片直接落到详情页，不再多一层中间列表。
         cat("快捷面板修改", "把系统的E-Ink刷新面板换成一些自定义功能", new String[][]{
                 {"按钮", "qs.panel"}},
                 new String[]{"qs.panel.btn1", "qs.panel.btn2", "qs.panel.btn3", "qs.panel.btn4", "qs.panel.btn5",
-                        "qs.panel.close", "qs.panel.pinsize"});
+                        "qs.panel.close", "qs.panel.status", "qs.panel.pinsize"});
         // 独立界面（不走功能开关列表），sections 留空；渲染由 MainActivity 特判。
         // 放默认顺序最后：首页里它是唯一会动系统应用的入口，不该夹在常用分类中间。
         cat("系统应用卸载/还原", "把用不到的系统应用从机主账号里卸掉，随时可还原；系统分区文件保留。常驻组件不在此列。", new String[][]{});
@@ -469,6 +471,11 @@ final class Guide {
                 .option("default", "点完收起", "");
         put("qs.panel.pinsize").summary("原厂「截屏便签」缩到和补上的按钮一样大").what("原厂那个按钮按整块面板的尺寸画，图标和文字都比补上来的大一圈；开启后按同样的 28dp 图标、12sp 文字重画，并排的按钮看起来才齐平。")
                 .option("default", "统一尺寸", "");
+        put("qs.panel.status").summary("WiFi 等按钮下显示 on / off 状态")
+                .what("在 WiFi、蓝牙、飞行模式、自动刷新、翻页动画、遮挡息屏这几格按钮的文字下面，加一行英文 on / off 表示当前是开还是关。"
+                        + "状态只在拉出面板那一刻读一次、点击后就地更新，不常驻后台，不额外耗电。"
+                        + "只有面板里真的配了这些按钮才看得到；没配的按钮不会凭空多出来。")
+                .option("default", "显示状态", "");
         // 开关本身画在「模块设置」页里，不进「功能」的分类小节；这里只留说明文字。
         put("module.autostart").summary("开机后叫醒墨控的配置进程")
                 .what("这台机器的系统管控不允许系统进程直接拉起墨控的配置服务。开机后如果一直没打开过墨控，系统界面和系统服务读到的设置会一直是「全部关闭」：翻页动画、全刷扫过这些跑在系统进程里的功能就不生效，而锁屏、快捷面板这些墨控自己界面里的功能看起来完全正常。开启后，每次开机由后端用一个看不见的页面把配置进程叫醒一次，各进程随即重新读到真正的设置；运行中这个进程被清理掉也会补回来。")

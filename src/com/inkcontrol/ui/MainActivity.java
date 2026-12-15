@@ -23,6 +23,7 @@ import com.inkcontrol.features.lock.LockPreview;
 import com.inkcontrol.features.motion.Geometry;
 import com.inkcontrol.platform.ApplicationServices;
 import com.inkcontrol.platform.BuildInfo;
+import com.inkcontrol.platform.QuickPrefs;
 import com.inkcontrol.platform.ThemePrefs;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -1180,19 +1181,65 @@ public final class MainActivity extends Activity {
      * 点进去分别是完整的功能页（延时、版式、触发次数等细项都在那边）。首页的分类列表不列这一页。
      */
     private void quickPage() {
-        String[] ids = {"wave.lock", "lock.style", "refresh.master", "pageanim.master"};
+        // 显示哪些行由「快捷设置项」勾选决定（纯界面偏好，不影响功能开关）。
+        List<String> ids = QuickPrefs.visible(this);
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         list.setBackground(ink.outline(12));
-        for (int i = 0; i < ids.length; i++) {
+        for (int i = 0; i < ids.size(); i++) {
             if (i > 0) list.addView(ink.rule(1));
-            list.addView(featureRow(FeatureCatalog.get(ids[i])));
+            list.addView(featureRow(FeatureCatalog.get(ids.get(i))));
         }
         // 刷新格言是就地动作，没有功能页：和锁屏页右上角那颗小徽标同一个出口。
         list.addView(ink.rule(1));
         list.addView(mottoRow());
         body.addView(spaced(list, 18));
         body.addView(spaced(paragraph("遮挡息屏关闭屏幕后要按电源键唤醒；锁屏显示、自动刷新与翻页动画都在系统界面里生效。", 13), 12));
+        // 「选择显示项」：勾掉的行从快捷设置页消失，功能本身不受影响。
+        body.addView(spaced(navCard("快捷设置项", "选择这一页显示哪几项，隐藏不影响功能本身。",
+                QuickPrefs.visible(this).size() + "/" + QuickPrefs.ALL.length + " 项显示", false,
+                "选择快捷设置显示项", v -> quickPick()), 12));
+    }
+
+    /** 勾选快捷设置页显示哪些行；至少留一项。 */
+    private void quickPick() {
+        List<String> selected = new ArrayList<>(QuickPrefs.visible(this));
+        List<CheckBox> boxes = new ArrayList<>();
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        for (String id : QuickPrefs.ALL) {
+            CheckBox box = new CheckBox(this);
+            box.setText(FeatureCatalog.get(id).title);
+            box.setTextSize(15);
+            box.setPadding(ink.dp(10), ink.dp(9), ink.dp(10), ink.dp(9));
+            box.setChecked(selected.contains(id));
+            list.addView(box);
+            boxes.add(box);
+        }
+        ScrollView scroller = new ScrollView(this);
+        scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        scroller.addView(list);
+        new AlertDialog.Builder(this)
+                .setTitle(ink.t("快捷设置项"))
+                .setView(scroller)
+                .setNegativeButton(ink.t("取消"), null)
+                .setPositiveButton(ink.t("保存"), (dialog, which) -> {
+                    List<String> picked = new ArrayList<>();
+                    for (int i = 0; i < boxes.size(); i++) if (boxes.get(i).isChecked()) picked.add(QuickPrefs.ALL[i]);
+                    dismissNotice();
+                    if (picked.isEmpty()) {
+                        message = "至少要留一项，否则快捷设置页会是空的";
+                        messageFailed = true;
+                        scheduleNoticeDismiss();
+                        render();
+                        return;
+                    }
+                    QuickPrefs.save(this, picked);
+                    message = "已保存 " + picked.size() + " 项";
+                    messageFailed = false;
+                    render();
+                    scheduleNoticeDismiss();
+                }).show();
     }
 
     /** 「刷新格言」那一行：点一下换下一条，不解锁、也不跳页。 */
@@ -2354,11 +2401,14 @@ public final class MainActivity extends Activity {
         panel.addView(items);
         body.addView(spaced(panel, 20));
 
-        // 两个开关放在按钮顺序下面：点行不跳页，只有开关本身能改；用和分类页一样的紧凑行。
+        // 三个开关放在按钮顺序下面：点行不跳页，只有开关本身能改；用和分类页一样的紧凑行。
+        // 顺序：点完收起 → 按钮显示 on/off → 截屏便签对齐尺寸。
         LinearLayout switches = new LinearLayout(this);
         switches.setOrientation(LinearLayout.VERTICAL);
         switches.setBackground(ink.outline(12));
         switches.addView(smallToggleRow("qs.panel.close"));
+        switches.addView(ink.rule(1));
+        switches.addView(smallToggleRow("qs.panel.status"));
         switches.addView(ink.rule(1));
         switches.addView(smallToggleRow("qs.panel.pinsize"));
         body.addView(spaced(switches, 12));

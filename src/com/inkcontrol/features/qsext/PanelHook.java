@@ -26,8 +26,10 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.util.TypedValue;
 
 import com.inkcontrol.core.FeatureCatalog;
 import com.inkcontrol.core.FeatureDefinition;
@@ -73,6 +75,8 @@ public class PanelHook implements IXposedHookLoadPackage {
     private static final String PKG = "com.android.systemui";
     private static final String PANEL = "qs.panel";
     private static final String CLOSE = "qs.panel.close";
+    /** 按钮文字下那行 on/off 状态的显示开关；defaultOn，旧配置没写过也算开。 */
+    private static final String STATUS = "qs.panel.status";
     /** 「轮换主题」：不是开关，按勾选的主题范围换 lock.style 的取值。 */
     private static final String CYCLE_THEME = "theme";
     /** 原厂「截屏便签」的图标与文字比补上来的按钮大一圈，默认缩到同一档。 */
@@ -172,6 +176,7 @@ public class PanelHook implements IXposedHookLoadPackage {
                 if (item == null) continue;
                 attach(context, item, v -> click(context, window, action));
                 attachLong(context, item, v -> { longPress(context, window, action); return true; });
+                addStatus(context, item, action);
             }
             items.add(item);
         }
@@ -320,6 +325,104 @@ public class PanelHook implements IXposedHookLoadPackage {
         summary.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12);
     }
 
+    // ── 按钮下方的 on/off 状态 ──
+
+    /**
+     * 在按钮文字下加一行英文 on / off。只有六项显示状态，其余动作（铃声、主题、格言等）不加；
+     * 总开关 {@link #STATUS} 关掉时一项都不加（defaultOn，旧配置没写过也算开）。
+     *
+     * <p>用英文而不是中文「开 / 关」：E-Ink 小字号下两个汉字容易糊成一团、也容易误读。
+     *
+     * <p>状态是**拉出面板那一刻读一次**，不注册广播、不起定时器、不常驻监听——面板收起后
+     * 这段完全不执行，待机零开销。点击后就地按目标状态改写这行字（见 {@link #click}）。
+     */
+    private static void addStatus(Context context, View item, String action) {
+        if (!RuntimeConfig.enabled(STATUS)) return;
+        String state = statusOf(context, action);
+        if (state == null) return;
+        try {
+            ViewGroup region = item.findViewById(id(context, "click_region"));
+            if (region == null) return;
+            TextView status = new TextView(context);
+            status.setText(state);
+            // 英文比两个汉字窄，放大一档到 13sp 才明显；按钮文字是 12sp，状态稍大反而更醒目。
+            status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            status.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            status.setTextColor(Color.BLACK);
+            status.setGravity(android.view.Gravity.CENTER);
+            status.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+            status.setTag("status:" + action);
+            region.addView(status);
+        } catch (Throwable error) {
+            XposedBridge.log(TAG + "addStatus " + action + " failed: " + error);
+        }
+    }
+
+    /** 这六项才显示状态；其余动作不加这一行。 */
+    private static boolean hasStatus(String action) {
+        return "wifi".equals(action) || "bt".equals(action) || "airplane".equals(action)
+                || "refresh".equals(action) || "cover".equals(action) || "pageanim".equals(action);
+    }
+
+    /** 读取某一项当前开关；不是这六项返回 null（不显示状态）。用英文 on / off。 */
+    private static String statusOf(Context context, String action) {
+        Boolean on = stateOf(context, action);
+        return on == null ? null : (on ? "on" : "off");
+    }
+
+    /** 六项的当前状态；用布尔返回便于点击后取反做乐观更新。 */
+    private static Boolean stateOf(Context context, String action) {
+        try {
+            if ("wifi".equals(action)) {
+                WifiManager manager = (WifiManager) context.getApplicationContext()
+                        .getSystemService(Context.WIFI_SERVICE);
+                return manager != null ? manager.isWifiEnabled() : null;
+            }
+            if ("bt".equals(action)) {
+                BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+                return adapter != null ? adapter.isEnabled() : null;
+            }
+            if ("airplane".equals(action)) {
+                return Settings.Global.getInt(context.getContentResolver(),
+                        Settings.Global.AIRPLANE_MODE_ON, 0) != 0;
+            }
+            if ("refresh".equals(action)) return RuntimeConfig.enabled(REFRESH);
+            if ("cover".equals(action)) return RuntimeConfig.enabled(COVER);
+            if ("pageanim".equals(action)) return RuntimeConfig.enabled(PAGEANIM);
+        } catch (Throwable error) {
+            XposedBridge.log(TAG + "stateOf " + action + " failed: " + error);
+        }
+        return null;
+    }
+
+    /** 点击后就地改写那一行状态；系统开关异步、墨控配置经 Provider 异步，所以按目标状态乐观更新。 */
+    private static void updateStatus(Object window, String action, boolean on) {
+        if (!RuntimeConfig.enabled(STATUS) || !hasStatus(action)) return;
+        try {
+            ViewGroup parent = (ViewGroup) XposedHelpers.getObjectField(window, "mButtonsParent");
+            if (parent == null) return;
+            View status = findByTag(parent, "status:" + action);
+            if (status instanceof TextView) {
+                ((TextView) status).setText(on ? "on" : "off");
+                ((TextView) status).jumpDrawablesToCurrentState();
+            }
+        } catch (Throwable error) {
+            XposedBridge.log(TAG + "updateStatus " + action + " failed: " + error);
+        }
+    }
+
+    private static View findByTag(ViewGroup root, String tag) {
+        for (int i = 0; i < root.getChildCount(); i++) {
+            View child = root.getChildAt(i);
+            if (tag.equals(child.getTag())) return child;
+            if (child instanceof ViewGroup) {
+                View found = findByTag((ViewGroup) child, tag);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
     /**
      * 原厂模板里图标是 wrap_content：状态栏那套图标本身是白色、尺寸还不一样（蓝牙那个
      * 96dp 见方，会把下面的文字挤成 0 高），所以这里固定成 28dp 见方；矢量图标再染成黑色，
@@ -370,10 +473,15 @@ public class PanelHook implements IXposedHookLoadPackage {
                 openPanelWindow(context, "theme");
                 return;
             }
+            boolean on = !RuntimeConfig.enabled(feature(action));
             toggle(context, window, action);
+            updateStatus(window, action, on);
             return;
         }
+        // 系统开关：先读目标状态，点击后就地更新状态字（收起面板的开关看不到，但无害）。
+        Boolean before = hasStatus(action) ? stateOf(context, action) : null;
         String message = run(context, action);
+        if (before != null) updateStatus(window, action, !before);
         // 先收面板再提示：提示走系统默认的底部居中位置，面板还开着就会把这条压住。
         if (RuntimeConfig.enabled(CLOSE)) hidePanel(window);
         if (message != null) toast(context, message);
