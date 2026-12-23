@@ -141,6 +141,11 @@ static bool rollingProducer=false;
 static int rollingWindowPool=-1;
 static uint32_t rollingWindowEnd=0;
 static einktransition::Phase rollingPhase=einktransition::Phase::Unsupported;
+// 启动早期（尤其开机首帧）偶发相位 LUT 尾部尚未中性：这类校验失败只跳过
+// 当次波形的 GPU 接管并回退原厂，下一次波形继续重试；连续多次才永久降级。
+static uint32_t rollingNeutralSkips=0;
+static constexpr uint32_t ROLL_NEUTRAL_SKIP_LIMIT=3;
+struct RollingLutNotNeutral : std::runtime_error { using std::runtime_error::runtime_error; };
 static einktransition::Kernels transitionKernels;
 static GLuint transitionMix;
 static GLuint blankIndices;
@@ -350,7 +355,8 @@ static int hookUpdate(void*entry,void*ctl){
                     request.indexBytes=4;request.liveLut=reinterpret_cast<const uint8_t*>(&zero);request.lutBytes=4;request.neutralOnly=true;}
                 require(request.gpuIndices&&request.liveLut,"phase GPU mix/live LUT unavailable");
                 if(!blank){const uint8_t*terminal=request.liveLut+size_t(segment.total)*65536;
-                    require(std::all_of(terminal,terminal+65536,[](uint8_t v){return v==0;}),"phase terminal LUT not neutral");}
+                    if(!std::all_of(terminal,terminal+65536,[](uint8_t v){return v==0;}))
+                        throw RollingLutNotNeutral("phase terminal LUT not neutral");}
                 request.controlTemplate=field<const uint32_t*>(ctl,0x98);request.templateBytes=einkwave::FrameBytes;
                 request.activeFrames=blank?0:segment.total;request.totalFrames=segment.total+1;
                 if(!blank)request.gpuLut=gpuLutFor(request.liveLut,request.activeFrames);
@@ -400,7 +406,14 @@ static int hookUpdate(void*entry,void*ctl){
                         frontDiff==UINT32_MAX?0u:frontDiff);
                 }else fusionTail=0;
                 request.wave=waveId;request.gpuIndexValidated=true;
-                gpuBeginWave(request);waveformFrames=int(request.totalFrames);
+                gpuBeginWave(request);rollingNeutralSkips=0;waveformFrames=int(request.totalFrames);
+            }catch(const RollingLutNotNeutral&e){
+                ++rollingNeutralSkips;
+                LOG("ROLL_BEGIN_SKIP wave=%llu reason=%s skips=%u",(unsigned long long)waveId,e.what(),rollingNeutralSkips);
+                if(rollingNeutralSkips>=ROLL_NEUTRAL_SKIP_LIMIT){telemetryAdd(T_ERRORS);failGpu();}
+                motionMax=0;bridgeResidentPixels(ctl);gpuCancelRollingWave();rollingProducer=false;
+                // 清掉本段相位记录，下一波同相位才能再次尝试 GPU 接管。
+                rollingPhase=einktransition::Phase::Unsupported;
             }catch(const std::exception&e){telemetryAdd(T_ERRORS);LOG("ROLL_BEGIN_FALLBACK reason=%s",e.what());
                 motionMax=0;bridgeResidentPixels(ctl);gpuCancelRollingWave();rollingProducer=false;failGpu();}
         }
